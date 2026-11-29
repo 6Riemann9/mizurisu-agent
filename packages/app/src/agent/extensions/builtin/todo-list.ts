@@ -136,7 +136,7 @@ export const todoListExtension: MizurisuExtension = {
       "- 遇到需要 3 步及以上工具调用的复杂办公任务时，可用 `todo_write` 列出步骤并实时推进，避免漏项。"
     );
 
-    // 将未完成的 Todo 状态注入到上下文末尾（非破坏性，防裁剪后忘掉后半段交付）
+    // 将未完成的 Todo 状态注入到上下文末尾（非破坏性，同时避免紧跟 toolResult 或重复打断 Prompt Cache）
     api.onTransformContext((messages, ctx): AgentMessage[] => {
       const pending = ctx.todos.filter(
         (t) => t.status === "pending" || t.status === "in_progress"
@@ -144,11 +144,29 @@ export const todoListExtension: MizurisuExtension = {
       if (pending.length === 0) return messages;
       const note = formatTodoSummaryForContext(ctx.todos);
       if (!note) return messages;
-      // 如果最后几条消息刚更新过 todo 则不重复注入
-      const recentHasTodo = messages.slice(-2).some((m) => {
-        if (m.role !== "user") return false;
-        const txt = typeof m.content === "string" ? m.content : "";
-        return txt.includes("[当前任务清单进度");
+
+      // 刚在 toolResult 之后时不插入假 user 消息，避免打断工具调用连续性与缓存前缀
+      const lastMsg = messages[messages.length - 1];
+      if (lastMsg && lastMsg.role === "toolResult") {
+        return messages;
+      }
+
+      // 检查最近 6 条任意角色消息（包含 toolResult / user / assistant）是否已携带最新进度
+      const recentHasTodo = messages.slice(-6).some((m) => {
+        const c = (m as { content?: unknown }).content;
+        if (typeof c === "string") {
+          return c.includes("[当前任务清单进度");
+        }
+        if (Array.isArray(c)) {
+          return c.some(
+            (blk) =>
+              blk &&
+              typeof blk === "object" &&
+              typeof (blk as { text?: unknown }).text === "string" &&
+              (blk as { text: string }).text.includes("[当前任务清单进度")
+          );
+        }
+        return false;
       });
       if (recentHasTodo) return messages;
       return [

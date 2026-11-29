@@ -30,8 +30,92 @@ import remarkGfm from "remark-gfm";
 import { classifyApiError, getMizurisuConsoleLinks } from "../../newapi/client";
 import { workspaceVfs } from "../../storage/workspace-vfs";
 import { useAppStore } from "../../store/useAppStore";
-import type { ToolCallRecord, UiMessage } from "../../types";
+import type { MessageUsage, ToolCallRecord, UiMessage, WorkspaceFileMeta } from "../../types";
 import { Button, Tooltip, cn } from "../ui";
+
+/**
+ * 将回复 Markdown 中的链接解析为工作区真实文件路径（拦截失效相对路径导致的页面跳转 404）
+ */
+export function resolveWorkspaceHref(
+  href: string | undefined,
+  files: Pick<WorkspaceFileMeta, "path" | "name">[]
+): string | null {
+  const raw = (href || "").trim();
+  if (!raw || raw.startsWith("#")) return null;
+  if (/^(?:https?:|mailto:|tel:|javascript:|data:|vbscript:|blob:)/i.test(raw)) {
+    return null;
+  }
+
+  let cleaned = raw
+    .replace(/[#?].*$/, "")
+    .replace(/^(?:workspace:\/\/|sandbox:\/\/?|file:\/\/\/?)/i, "")
+    .replace(/\\/g, "/");
+  try {
+    cleaned = decodeURIComponent(cleaned);
+  } catch {
+    // 保留原字符串
+  }
+  cleaned = cleaned.replace(/^(?:\.\/)+/, "").replace(/^\/+/, "").trim();
+  if (!cleaned) return null;
+
+  const exact = files.find((f) => f.path === cleaned);
+  if (exact) return exact.path;
+
+  const lowerCleaned = cleaned.toLowerCase();
+  const ciExact = files.find((f) => f.path.toLowerCase() === lowerCleaned);
+  if (ciExact) return ciExact.path;
+
+  const basename = (cleaned.split("/").pop() || "").toLowerCase();
+  if (!basename) return null;
+  const byName = files.filter(
+    (f) =>
+      f.name.toLowerCase() === basename ||
+      (f.path.split("/").pop() || "").toLowerCase() === basename
+  );
+  if (byName.length === 1) {
+    return byName[0].path;
+  }
+  return null;
+}
+
+function isSafeExternalHref(href: string | undefined): boolean {
+  const raw = (href || "").trim();
+  return /^https?:\/\//i.test(raw) || /^mailto:/i.test(raw);
+}
+
+/**
+ * 格式化消息底栏 Token 消耗展示（透明拆分新增输入、缓存命中与输出，消除加和误解）
+ */
+export function formatMessageUsageDisplay(usage: MessageUsage): {
+  summary: string;
+  tooltip: string;
+} {
+  const input = usage.inputTokens || 0;
+  const output = usage.outputTokens || 0;
+  const cacheRead = usage.cacheReadTokens || 0;
+  const cacheWrite = usage.cacheWriteTokens || 0;
+  const total = usage.totalTokens || input + output + cacheRead + cacheWrite;
+
+  const summary =
+    cacheRead > 0
+      ? `· ${input}新+${cacheRead}缓存+${output}出 (${total} tok)`
+      : `· ${input}+${output} (${total} tok)`;
+
+  const detailParts = [
+    `累计 ${total.toLocaleString()} tok`,
+    `新增输入 ${input.toLocaleString()}`,
+    ...(cacheRead > 0 ? [`缓存命中 ${cacheRead.toLocaleString()}`] : []),
+    ...(cacheWrite > 0 ? [`缓存写入 ${cacheWrite.toLocaleString()}`] : []),
+    `输出 ${output.toLocaleString()}`,
+    ...(usage.lastPromptTokens ? [`单轮上下文 ${usage.lastPromptTokens.toLocaleString()}`] : []),
+    ...(usage.roundCount && usage.roundCount > 1 ? [`${usage.roundCount} 轮调用`] : []),
+  ];
+
+  return {
+    summary,
+    tooltip: `${detailParts[0]}（${detailParts.slice(1).join(" · ")}）`,
+  };
+}
 
 /** 递归提取 React 节点中的纯文本，兼容 rehype-highlight 拆分后的代码高亮树 */
 function extractTextFromReactNode(node: ReactNode): string {
@@ -311,7 +395,9 @@ export function MessageItem({ message }: { message: UiMessage }) {
   const {
     config,
     settings,
+    files,
     openPreview,
+    setMobileTab,
     branchFromMessage,
     editAndResendMessage,
     regenerateMessage,
@@ -611,6 +697,58 @@ export function MessageItem({ message }: { message: UiMessage }) {
                 rehypePlugins={[rehypeHighlight]}
                 components={{
                   pre: MarkdownPreBlock,
+                  a: ({ href, children, node: _node, ...props }) => {
+                    const matchedPath = resolveWorkspaceHref(href, files);
+                    if (matchedPath) {
+                      return (
+                        <a
+                          href={`#workspace-preview-${encodeURIComponent(matchedPath)}`}
+                          title={`在文档工作台打开：${matchedPath}`}
+                          onClick={(e) => {
+                            e.preventDefault();
+                            openPreview(matchedPath);
+                            setMobileTab("preview");
+                          }}
+                          {...props}
+                        >
+                          {children}
+                        </a>
+                      );
+                    }
+                    if (isSafeExternalHref(href)) {
+                      return (
+                        <a
+                          href={href}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          {...props}
+                        >
+                          {children}
+                        </a>
+                      );
+                    }
+                    if (href && href.startsWith("#")) {
+                      return (
+                        <a href={href} {...props}>
+                          {children}
+                        </a>
+                      );
+                    }
+                    return (
+                      <a
+                        href="#missing-workspace-file"
+                        onClick={(e) => {
+                          e.preventDefault();
+                          if (href && !/^(?:javascript|vbscript|data):/i.test(href.trim())) {
+                            pushToast(`工作区中未找到该文件：${href}`, "warning");
+                          }
+                        }}
+                        {...props}
+                      >
+                        {children}
+                      </a>
+                    );
+                  },
                 }}
               >
                 {message.content}
@@ -659,12 +797,16 @@ export function MessageItem({ message }: { message: UiMessage }) {
             <div className="mt-2.5 pt-2 border-t border-[var(--border-hairline)]/60 flex flex-wrap items-center justify-between gap-2 text-[11px] text-[var(--text-muted)]">
               <div className="flex items-center gap-2 font-mono tabular-nums min-w-0">
                 {message.modelId && <span className="truncate">{message.modelId}</span>}
-                {message.usage && message.usage.totalTokens > 0 && (
-                  <span className="shrink-0">
-                    · {message.usage.inputTokens}+{message.usage.outputTokens} (
-                    {message.usage.totalTokens} tok)
-                  </span>
-                )}
+                {message.usage && message.usage.totalTokens > 0 && (() => {
+                  const usageDisplay = formatMessageUsageDisplay(message.usage);
+                  return (
+                    <Tooltip content={usageDisplay.tooltip} side="top">
+                      <span className="shrink-0 cursor-default">
+                        {usageDisplay.summary}
+                      </span>
+                    </Tooltip>
+                  );
+                })()}
               </div>
               <div className="flex items-center gap-1 shrink-0">
                 <Tooltip content="从当前位置新建分支会话" side="top">

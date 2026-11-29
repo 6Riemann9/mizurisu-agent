@@ -113,6 +113,32 @@ export function buildNewApiAuthHeaders(
   return headers;
 }
 
+function sleepMs(ms: number): Promise<void> {
+  if (ms <= 0) return Promise.resolve();
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+const TRANSIENT_SESSION_ERROR_RE =
+  /(?:socket disconnected|tls|handshake|eof|econnreset|etimedout|epipe|failed to fetch|networkerror|network request failed|load failed|http\/?2|stream failed|连接中断|网络异常|代理连接上游站点|会话请求失败)/i;
+
+const PROXY_TLS_RESPONSE_RE =
+  /(?:代理连接上游站点|tls|handshake|eof|econnreset|connection reset|http\/?2|stream failed)/i;
+
+/**
+ * 判断账号/会话接口抛出的异常是否属于网络波动、代理断开或 TLS 握手瞬断
+ */
+export function isTransientSessionError(err: unknown): boolean {
+  const msg = err instanceof Error ? err.message : String(err || "");
+  return TRANSIENT_SESSION_ERROR_RE.test(msg);
+}
+
+interface SessionRetryOptions {
+  maxRetries?: number;
+  allowStatusRetry?: boolean;
+  strictProxyStatusOnly?: boolean;
+  retryDelaysMs?: number[];
+}
+
 function parseEnvelopeJson<T>(text: string, status: number): NewApiEnvelope<T> {
   if (!text.trim()) {
     return {};
@@ -131,31 +157,61 @@ async function requestNewApiEnvelope<T>(
     method?: string;
     headers?: Record<string, string>;
     body?: string;
-  } = {}
+  } = {},
+  retryOptions: SessionRetryOptions = {}
 ): Promise<NewApiEnvelope<T>> {
-  const res = await platform.sessionRequest(url, options);
-  let parsed: NewApiEnvelope<T> | null = null;
-  try {
-    parsed = parseEnvelopeJson<T>(res.text, res.status);
-  } catch (parseErr) {
-    if (!res.ok) {
-      throw new Error(
-        `请求失败 (HTTP ${res.status}): ${res.text.slice(0, 180) || "无响应内容"}`
-      );
+  const method = (options.method || "GET").toUpperCase();
+  const maxRetries = retryOptions.maxRetries ?? 2;
+  const delays = retryOptions.retryDelaysMs ?? [500, 1200];
+  const allowStatusRetry = retryOptions.allowStatusRetry ?? method === "GET";
+
+  for (let attempt = 0; attempt <= maxRetries; attempt++) {
+    let res: { status: number; ok: boolean; text: string };
+    try {
+      res = await platform.sessionRequest(url, options);
+    } catch (err) {
+      if (attempt < maxRetries && isTransientSessionError(err)) {
+        await sleepMs(delays[Math.min(attempt, delays.length - 1)] ?? 500);
+        continue;
+      }
+      throw err;
     }
-    throw parseErr;
+
+    const isGatewayRetryStatus = res.status === 502 || res.status === 503 || res.status === 504;
+    if (isGatewayRetryStatus && allowStatusRetry && attempt < maxRetries) {
+      const canRetryBody =
+        !retryOptions.strictProxyStatusOnly || PROXY_TLS_RESPONSE_RE.test(res.text || "");
+      if (canRetryBody) {
+        await sleepMs(delays[Math.min(attempt, delays.length - 1)] ?? 500);
+        continue;
+      }
+    }
+
+    let parsed: NewApiEnvelope<T> | null = null;
+    try {
+      parsed = parseEnvelopeJson<T>(res.text, res.status);
+    } catch (parseErr) {
+      if (!res.ok) {
+        throw new Error(
+          `请求失败 (HTTP ${res.status}): ${res.text.slice(0, 180) || "无响应内容"}`
+        );
+      }
+      throw parseErr;
+    }
+
+    if (!res.ok) {
+      const msg = parsed?.message?.trim() || res.text.slice(0, 180) || `HTTP ${res.status}`;
+      throw new Error(`请求失败 (HTTP ${res.status}): ${msg}`);
+    }
+
+    if (parsed && parsed.success === false) {
+      throw new Error(parsed.message?.trim() || "New-API 站点返回操作失败");
+    }
+
+    return parsed ?? {};
   }
 
-  if (!res.ok) {
-    const msg = parsed?.message?.trim() || res.text.slice(0, 180) || `HTTP ${res.status}`;
-    throw new Error(`请求失败 (HTTP ${res.status}): ${msg}`);
-  }
-
-  if (parsed && parsed.success === false) {
-    throw new Error(parsed.message?.trim() || "New-API 站点返回操作失败");
-  }
-
-  return parsed ?? {};
+  throw new Error("请求失败：已达到最大重试次数");
 }
 
 function parseUserInfo(raw: Record<string, unknown>, fallbackUsername = ""): NewApiUserInfo {
@@ -342,6 +398,7 @@ export async function loginNewApiAccount(
     ? `?turnstile=${encodeURIComponent(params.turnstileToken.trim())}`
     : "";
 
+  const hasTurnstile = Boolean(params.turnstileToken?.trim());
   const envelope = await requestNewApiEnvelope<Record<string, unknown>>(
     platform,
     `${root}/api/user/login${qs}`,
@@ -352,6 +409,11 @@ export async function loginNewApiAccount(
         Accept: "application/json",
       },
       body: JSON.stringify({ username, password }),
+    },
+    {
+      allowStatusRetry: true,
+      // 携带 Turnstile Token 时仅在明确的本地代理/TLS 握手阶段中断时重试，避免误重放已被上游消费的一次性验证码
+      strictProxyStatusOnly: hasTurnstile,
     }
   );
 
@@ -565,7 +627,8 @@ export async function createNewApiToken(
         ...authHeaders,
       },
       body: JSON.stringify(payload),
-    }
+    },
+    { allowStatusRetry: false }
   );
 
   let createdItem: NewApiTokenItem | undefined;

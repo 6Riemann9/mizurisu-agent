@@ -1,4 +1,5 @@
 import { exportToPptx } from "dom-to-pptx";
+import { injectNotesIntoPptxBytes } from "./ooxml-ppt";
 import { sanitizeSlideCss, sanitizeSlideHtml } from "./slides-sanitize";
 
 export { sanitizeSlideCss, sanitizeSlideHtml } from "./slides-sanitize";
@@ -1485,7 +1486,11 @@ export async function exportHtmlSlidesToPptxBytes(
       height: 7.5,
       fileName: targetName,
     });
-    return await blobToUint8Array(blob);
+    const rawBytes = await blobToUint8Array(blob);
+    return await injectNotesIntoPptxBytes(
+      rawBytes,
+      deck.slides.map((s) => s.notes)
+    );
   } finally {
     host.remove();
   }

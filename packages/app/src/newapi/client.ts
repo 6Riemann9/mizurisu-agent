@@ -140,7 +140,7 @@ export const NON_CHAT_MODEL_RE =
 
 /** 主流办公旗舰对话模型匹配规则 */
 const RECOMMENDED_MODEL_RE =
-  /(claude-(?:sonnet-4(?:[-.]5)?|3[-.]7-sonnet)|gpt-4o(?![-.]mini)|gpt-4\.1(?![-.](?:mini|nano))|gpt-5(?![-.](?:mini|nano))|gemini-(?:2\.5(?![-.].*lite)|3(?![-.].*lite))|deepseek-(?:chat|v3|reasoner))/i;
+  /(claude-(?:sonnet-4(?:[-.]5)?|3[-.]7-sonnet)|gpt-4o(?![-.]mini)|gpt-4\.1(?![-.](?:mini|nano))|gpt-[56](?![-.](?:mini|nano))|gemini-(?:2\.5(?![-.].*lite)|3(?![-.].*lite))|deepseek-(?:chat|v3|reasoner))/i;
 
 /** 轻量高速模型匹配规则 */
 const LIGHTWEIGHT_MODEL_RE = /(mini|nano|lite|haiku|turbo|flash|8b|7b|3b|1\.5b)/i;
@@ -163,6 +163,9 @@ export function inferModelMetadata(
     isChatCapable &&
     (/\bo[134](-|$)/.test(lower) ||
       lower.includes("gpt-5") ||
+      lower.includes("gpt-6") ||
+      lower.includes("qwen3") ||
+      lower.includes("qwen4") ||
       lower.includes("r1") ||
       lower.includes("reasoner") ||
       lower.includes("thinking") ||
@@ -181,6 +184,7 @@ export function inferModelMetadata(
       lower.includes("gpt-4.1") ||
       lower.includes("gpt-4.5") ||
       lower.includes("gpt-5") ||
+      lower.includes("gpt-6") ||
       lower.includes("claude") ||
       lower.includes("gemini") ||
       lower.includes("vl") ||
@@ -194,7 +198,7 @@ export function inferModelMetadata(
   } else if (lower.includes("claude")) {
     contextWindow = 200000;
     maxTokens = 16384;
-  } else if (lower.includes("gpt-4.1") || lower.includes("gpt-5")) {
+  } else if (lower.includes("gpt-4.1") || lower.includes("gpt-5") || lower.includes("gpt-6")) {
     contextWindow = 400000;
     maxTokens = 32768;
   } else if (lower.includes("deepseek")) {
@@ -758,7 +762,24 @@ export function classifyApiError(rawError: string, baseUrl?: string): ApiErrorDi
     };
   }
 
-  // 6. 浏览器跨域 CORS、本地代理 TLS 握手中断或网络中断
+  // 6. 上游 HTTP/2 流式传输中断
+  if (
+    /(?:upstream\s+http\/?2|http\/?2\s+stream|stream\s+failed|rst_stream|goaway|stream\s+closed)/i.test(
+      text
+    )
+  ) {
+    return {
+      code: "cors_network",
+      title: "上游流式连接中断（HTTP/2 波动）",
+      advice:
+        "中转站与上游模型服务之间的流式传输意外中断（系统已自动尝试重连）。通常为上游节点瞬时拥堵或长思考超时，请点击「重试生成」或临时切换其他模型。",
+      retryable: true,
+      suggestSwitchModel: true,
+      suggestOpenSettings: true,
+    };
+  }
+
+  // 7. 浏览器跨域 CORS、本地代理 TLS 握手中断或网络中断
   if (
     /(?:failed to fetch|networkerror|network request failed|cors|access-control-allow-origin|err_connection|econnrefused|econnreset|enotfound|etimedout|ehostunreach|load failed|fetch failed|socket disconnected|tls connection|tls\s*握手|代理连接|网络中断|网络连接|跨域)/i.test(
       text

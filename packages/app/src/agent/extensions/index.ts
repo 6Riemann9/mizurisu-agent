@@ -33,6 +33,8 @@ export { formatTodoSummaryForContext, mergeTodos } from "./builtin/todo-list";
 export { recognizeImageWithFallback } from "./builtin/vision-ocr";
 export {
   htmlToReadableMarkdown,
+  isPublicHttpUrl,
+  looksLikeEmptySpaShell,
   parseBingSearchResults,
   parseDuckDuckGoHtmlResults,
   parseSearxngJsonResults,

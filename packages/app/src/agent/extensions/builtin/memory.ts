@@ -290,6 +290,8 @@ export const memoryExtension: MizurisuExtension = {
     );
 
     api.onTransformContext(async (messages, ctx): Promise<AgentMessage[]> => {
+      // 主 Agent 已将长期记忆静态注入系统提示词前缀以保护 Prompt Cache 时，跳过头部动态插入
+      if (ctx.memoryInjectedInSystemPrompt) return messages;
       const { globalMemory, workspaceMemory } = await readMemoryScopes(ctx.vfs, "both");
       const joined = [
         globalMemory ? `[全局长期记忆]\n${globalMemory}` : "",
