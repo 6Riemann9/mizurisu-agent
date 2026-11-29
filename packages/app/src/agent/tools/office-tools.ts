@@ -155,8 +155,9 @@ const slidesCreateParams = obj({
   path: str({ description: "新建或覆盖的 .slides.html 路径，如 q2_report.slides.html" }),
   title: str({ description: "演示文稿主标题" }),
   theme: opt(
-    oneOf(["linear-dark", "apple-keynote", "consulting-exec", "swiss-editorial", "warm-founder"], {
-      description: "视觉主题，默认 linear-dark",
+    oneOf(["swiss-editorial", "apple-keynote", "consulting-exec", "linear-dark", "warm-founder"], {
+      description:
+        "高定视觉主题，默认 swiss-editorial（瑞士暖纸）；可选 apple-keynote（Keynote 极夜）/ consulting-exec（麦肯锡战略）/ linear-dark（Linear 深空）/ warm-founder（暖金创投）",
     })
   ),
   customCss: opt(
@@ -167,11 +168,34 @@ const slidesCreateParams = obj({
   ),
   slides: arr(
     obj({
-      title: str({ description: "本页标题" }),
-      notes: opt(str({ description: "本页演讲者备注" })),
+      title: str({ description: "本页麦肯锡 Action Title（直给结论的单句断言标题）" }),
+      notes: opt(str({ description: "本页演讲者备注（详细论证与口径说明请下沉至此）" })),
+      archetype: opt(
+        oneOf(
+          [
+            "cover-editorial",
+            "statement-hero",
+            "metric-strip",
+            "chart-spotlight",
+            "editorial-split",
+            "architecture-diagram",
+            "timeline-horizon",
+            "closing-minimal",
+          ],
+          {
+            description:
+              "版式原型标识（相邻页建议互斥切换以保持节奏：封面 / 断言喘息 / 无框指标带 / 焦点图表 / 对比矩阵 / 架构蓝图 / 地平线路线图 / 反色收尾）",
+          }
+        )
+      ),
+      inverse: opt(
+        bool({
+          description: "是否启用高对比反色画布（常用于 closing-minimal 收尾页或关键转折页）",
+        })
+      ),
       html: str({
         description:
-          "本页 <section class=\"slide\"> 内部的 HTML 片段（画布 1280×720px，正文 <= 60 字，可用内置原子类 .slide-header / .slide-kicker / .slide-h1 / .slide-h2 / .kpi-grid / .kpi-card / .kpi-num / .bento-grid / .bento-card / .cols-2 / .timeline-row / .slide-table / .badge / .slide-footer / .cover-stage 及内联 SVG）",
+          "本页 <section class=\"slide\"> 内部 HTML 片段（1280×720 画布，正文 <= 60 字；优先使用无框编辑部原子类 .cover-editorial / .statement-stage / .metric-strip / .chart-split / .editorial-matrix / .horizon-timeline / .closing-stage / .running-header / .running-footer 及可随主题联动的 .svg-* 内联矢量类）",
       }),
     }),
     { minItems: 1 }
@@ -186,6 +210,22 @@ const slidesUpdateSlideParams = obj({
   slideIndex: int({ description: "要局部更新的页码（从 1 开始）", minimum: 1 }),
   title: opt(str({ description: "更新后的本页标题（省略则保留原标题）" })),
   notes: opt(str({ description: "更新后的演讲者备注（省略则保留原备注）" })),
+  archetype: opt(
+    oneOf(
+      [
+        "cover-editorial",
+        "statement-hero",
+        "metric-strip",
+        "chart-spotlight",
+        "editorial-split",
+        "architecture-diagram",
+        "timeline-horizon",
+        "closing-minimal",
+      ],
+      { description: "更新后的版式原型（省略则保留原值）" }
+    )
+  ),
+  inverse: opt(bool({ description: "是否切换反色画布（省略则保留原值）" })),
   html: opt(str({ description: "更新后的本页内部 HTML 片段（省略则保留原 HTML）" })),
 });
 
@@ -543,6 +583,8 @@ export function createOfficeTools(vfs: WorkspaceVFS): AgentTool[] {
           slide: {
             slideIndex: params.slideIndex,
             title: target.title,
+            ...(target.archetype ? { archetype: target.archetype } : {}),
+            ...(target.inverse ? { inverse: true } : {}),
             notes: target.notes || "",
             html: target.html,
           },
@@ -573,12 +615,16 @@ export function createOfficeTools(vfs: WorkspaceVFS): AgentTool[] {
             ? {
                 slideIndex: idx + 1,
                 title: s.title,
+                ...(s.archetype ? { archetype: s.archetype } : {}),
+                ...(s.inverse ? { inverse: true } : {}),
                 notes: s.notes || "",
                 html: s.html,
               }
             : {
                 slideIndex: idx + 1,
                 title: s.title,
+                ...(s.archetype ? { archetype: s.archetype } : {}),
+                ...(s.inverse ? { inverse: true } : {}),
                 notes: s.notes || "",
                 textPreview: extractSlidePlainTextPreview(s.html),
                 htmlChars: s.html.length,
@@ -611,7 +657,7 @@ export function createOfficeTools(vfs: WorkspaceVFS): AgentTool[] {
     parameters: slidesCreateParams,
     execute: async (_id, params) => {
       const targetPath = ensureSlidesHtmlPath(params.path);
-      const theme = (params.theme ?? "linear-dark") as SlideThemeId;
+      const theme = (params.theme ?? "swiss-editorial") as SlideThemeId;
       const html = buildSlidesHtmlDocument({
         title: params.title,
         theme,
@@ -680,15 +726,19 @@ export function createOfficeTools(vfs: WorkspaceVFS): AgentTool[] {
       if (
         params.title === undefined &&
         params.notes === undefined &&
+        params.archetype === undefined &&
+        params.inverse === undefined &&
         params.html === undefined
       ) {
-        throw new Error("请至少提供 title、notes 或 html 中的一项进行更新");
+        throw new Error("请至少提供 title、notes、archetype、inverse 或 html 中的一项进行更新");
       }
 
       const prevHtml = await vfs.readText(params.path);
       const nextHtml = updateSlideInHtmlDocument(prevHtml, params.slideIndex, {
         ...(params.title !== undefined ? { title: params.title } : {}),
         ...(params.notes !== undefined ? { notes: params.notes } : {}),
+        ...(params.archetype !== undefined ? { archetype: params.archetype } : {}),
+        ...(params.inverse !== undefined ? { inverse: params.inverse } : {}),
         ...(params.html !== undefined ? { html: params.html } : {}),
       });
 

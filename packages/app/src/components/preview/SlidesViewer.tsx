@@ -418,6 +418,8 @@ export function SlidesViewer({
   };
 
   const issueCount = validation.issues.length;
+  const errorCount = validation.issues.filter((i) => i.severity === "error").length;
+  const warningCount = issueCount - errorCount;
   const issuePagesSet = useMemo(() => {
     const set = new Set<number>();
     for (const issue of validation.issues) {
@@ -500,11 +502,17 @@ export function SlidesViewer({
                 className={`w-1.5 h-1.5 rounded-full shrink-0 ${
                   issueCount === 0
                     ? "bg-[var(--status-success)]"
-                    : "bg-[var(--status-warning)]"
+                    : errorCount > 0
+                      ? "bg-[var(--status-danger)]"
+                      : "bg-[var(--status-warning)]"
                 }`}
               />
               <span className="tabular-nums">
-                {issueCount === 0 ? "0 溢出" : `${issueCount} 处体检`}
+                {issueCount === 0
+                  ? "0 溢出"
+                  : errorCount > 0
+                    ? `${issueCount} 处体检`
+                    : `${warningCount} 处审美建议`}
               </span>
             </button>
 
@@ -823,10 +831,12 @@ export function SlidesViewer({
               <style>{scopedCss}</style>
               <section
                 ref={slideSectionRef}
-                className="slide outline-none"
+                className={currentSlide?.inverse ? "slide slide-inverse outline-none" : "slide outline-none"}
                 data-slide-index={currentIdx + 1}
                 data-title={currentSlide?.title || ""}
                 data-notes={currentSlide?.notes || ""}
+                data-archetype={currentSlide?.archetype || ""}
+                data-inverse={currentSlide?.inverse ? "true" : undefined}
                 contentEditable={isEditingSlide}
                 suppressContentEditableWarning
                 style={{
@@ -908,8 +918,10 @@ export function SlidesViewer({
                       }}
                     >
                       <section
-                        className="slide"
+                        className={slide.inverse ? "slide slide-inverse" : "slide"}
                         data-slide-index={idx + 1}
+                        data-archetype={slide.archetype || ""}
+                        data-inverse={slide.inverse ? "true" : undefined}
                         style={{
                           width: SLIDE_WIDTH,
                           height: SLIDE_HEIGHT,
@@ -951,6 +963,11 @@ export function SlidesViewer({
                   <span className="font-medium text-[var(--text-secondary)] shrink-0">
                     演讲者备注
                   </span>
+                  {currentSlide?.archetype && (
+                    <span className="px-1.5 py-0.5 rounded bg-[var(--bg-surface)] border border-[var(--border-hairline)] font-mono text-[10px] text-[var(--text-muted)] shrink-0">
+                      {currentSlide.archetype}
+                    </span>
+                  )}
                   {!notesOpen && currentSlide?.notes && (
                     <span className="text-[var(--text-muted)] truncate">
                       {currentSlide.notes}
@@ -991,8 +1008,10 @@ export function SlidesViewer({
           >
             <style>{scopedCss}</style>
             <section
-              className="slide"
+              className={currentSlide.inverse ? "slide slide-inverse" : "slide"}
               data-slide-index={currentIdx + 1}
+              data-archetype={currentSlide.archetype || ""}
+              data-inverse={currentSlide.inverse ? "true" : undefined}
               style={{
                 width: SLIDE_WIDTH,
                 height: SLIDE_HEIGHT,

@@ -243,82 +243,95 @@ export function Sidebar({
         newPath = await resolveUniqueWorkspacePath("新建演示", ".slides.html");
         const deckTitle = newPath.replace(/\.slides\.html$/i, "");
         const themeId =
-          settings.theme === "light" ? "consulting-exec" : "linear-dark";
+          settings.theme === "light" ? "swiss-editorial" : "apple-keynote";
         const html = buildSlidesHtmlDocument({
           title: deckTitle,
           theme: themeId,
           slides: [
             {
               title: deckTitle,
-              notes: "封面页：开启顶部「双击改字」即可直接编辑标题与要点。",
+              archetype: "cover-editorial",
+              notes: "封面页：开启顶部「双击改字」即可直接修改标题、副题与指标，右侧线框随 5 套高定风格自动切换。",
               html: `
-<div class="cover-stage">
-  <div class="badge-row">
-    <div class="badge is-accent">PRESENTATION DECK</div>
-    <div class="badge">Mizurisu Agent</div>
+<div class="cover-editorial">
+  <div class="cover-editorial-grid">
+    <div class="cover-editorial-main">
+      <div class="slide-kicker" style="margin-bottom: 36px;">ISSUE 01 &nbsp;&middot;&nbsp; EXECUTIVE BRIEFING</div>
+      <h1 class="slide-h1" style="margin-bottom: 24px;">${deckTitle}</h1>
+      <div class="font-code" style="font-size: 13px; letter-spacing: 0.12em; color: var(--slide-accent); margin-bottom: 34px;">
+        ARCHITECTURAL CLARITY &middot; 1280×720 EDITORIAL GRID
+      </div>
+      <p class="slide-lead" style="max-width: 480px; margin-top: 0;">
+        剥离冗余圆角卡片与装饰线。可直接切换 5 套高定主题、双击改字并一键导出原生可编辑 PPTX。
+      </p>
+    </div>
+
+    <div class="cover-editorial-visual">
+      <svg viewBox="0 0 440 490" width="440" height="490" aria-label="16:9 编辑部结构网格线框">
+        <rect x="0.5" y="0.5" width="439" height="489" fill="none" class="svg-rule" stroke-width="1" />
+        <line x1="220" y1="0" x2="220" y2="490" class="svg-rule" stroke-width="0.75" />
+        <line x1="0" y1="245" x2="440" y2="245" class="svg-rule" stroke-width="0.75" stroke-dasharray="3 4" />
+        <rect x="44" y="68" width="286" height="161" class="svg-surface svg-rule-strong" fill-opacity="0.55" stroke-width="1" />
+        <rect x="110" y="138" width="286" height="161" fill="none" class="svg-rule-strong" stroke-width="1" />
+        <text x="58" y="92" font-family="JetBrains Mono, Consolas, monospace" font-size="10" letter-spacing="1.4" class="svg-subtle">40% WHITESPACE</text>
+        <rect x="308" y="314" width="88" height="124" class="svg-accent" />
+        <text x="318" y="424" font-family="JetBrains Mono, Consolas, monospace" font-size="10" letter-spacing="1.2" class="svg-inverse-ink">FOCUS 01</text>
+      </svg>
+    </div>
   </div>
-  <div class="cover-hero">
-    <div class="slide-kicker">EXECUTIVE OVERVIEW</div>
-    <h1 class="slide-h1">${deckTitle}</h1>
-    <p class="slide-subtitle">在此输入汇报副标题与核心观点，支持 5 套主题切换与原生 PPTX 导出</p>
-  </div>
-  <div class="cover-meta-grid">
-    <div class="cover-meta-card">
-      <span class="kpi-label">汇报团队</span>
-      <span class="cover-meta-value">产品与运营</span>
-      <span class="kpi-sub">双击舞台文字即可就地修改</span>
-    </div>
-    <div class="cover-meta-card">
-      <span class="kpi-label">目标指标</span>
-      <span class="cover-meta-value is-success">+24.0%</span>
-      <span class="kpi-sub">支持连接工作区数据自动生成</span>
-    </div>
-    <div class="cover-meta-card">
-      <span class="kpi-label">交付格式</span>
-      <span class="cover-meta-value is-accent">PPTX</span>
-      <span class="kpi-sub">1280×720 无损比例导出</span>
-    </div>
+
+  <div class="cover-editorial-meta">
+    <span>MIZURISU AGENT</span>
+    <span>EDITORIAL TEMPLATE</span>
+    <span>01 / 02</span>
   </div>
 </div>`,
             },
             {
-              title: "核心议题与推进计划",
-              notes: "内容页：对比展示现状洞察与下一步行动。",
+              title: "核心结论与关键指标达成",
+              archetype: "metric-strip",
+              notes: "内容页：无框发丝线指标带，双击舞台任意文字即可直接改写并失焦保存。",
               html: `
-<div class="slide-header">
-  <div class="slide-header-main">
-    <div class="slide-kicker">KEY HIGHLIGHTS</div>
-    <h2 class="slide-h2">核心议题与行动要点</h2>
+<div class="running-header">
+  <span>01 &nbsp;&middot;&nbsp; KEY METRICS</span>
+  <span>BENCHMARK OVERVIEW</span>
+</div>
+
+<div style="flex: 1; display: flex; flex-direction: column; justify-content: center; gap: 32px;">
+  <div>
+    <div class="slide-kicker">EXECUTIVE SUMMARY</div>
+    <h2 class="slide-h2">在此撰写直给结论的 Action Title，单页专注一项核心洞察</h2>
   </div>
-  <div class="badge-row">
-    <div class="badge is-accent">02 / 02</div>
+
+  <div class="metric-strip">
+    <div class="metric-col">
+      <div class="metric-index">01 / BASELINE</div>
+      <div class="metric-value">42%</div>
+      <div class="metric-title">核心占比指标</div>
+      <p class="metric-desc">可双击直接修改指标数值、口径标题与一句简明结论说明。</p>
+    </div>
+
+    <div class="metric-col">
+      <div class="metric-index is-accent">02 / HIGHLIGHT</div>
+      <div class="metric-value is-accent">+24.0%</div>
+      <div class="metric-title">唯一焦点增长项</div>
+      <p class="metric-desc">全页仅在核心决策数字点亮主题焦点色，建立清晰第一视觉入口。</p>
+    </div>
+
+    <div class="metric-col">
+      <div class="metric-index">03 / NEXT STEP</div>
+      <div class="metric-value">Q3</div>
+      <div class="metric-title">下阶段关键节点</div>
+      <p class="metric-desc">详细论据与数据溯源请沉淀至底部「演讲者备注」栏。</p>
+    </div>
+  </div>
+
+  <div class="insight-line">
+    <strong style="color: var(--slide-text);">提示：</strong>开启顶部「双击改字」即可就地编辑，完成后点「导出 PPTX」交付原生演示文件。
   </div>
 </div>
-<div class="slide-body">
-  <div class="cols-2">
-    <div class="bento-card is-accent">
-      <div class="card-title">一、现状洞察</div>
-      <ul>
-        <li>总结当前业务亮点与关键数据表现</li>
-        <li>梳理现阶段待解决的核心问题</li>
-        <li>结合工作区表格输出量化依据</li>
-      </ul>
-    </div>
-    <div class="bento-card">
-      <div class="card-title">二、下一步计划</div>
-      <ul>
-        <li>明确关键里程碑与交付时间线</li>
-        <li>落实责任分工与协作节奏</li>
-        <li>设定可追踪的阶段验收标准</li>
-      </ul>
-    </div>
-  </div>
-  <div class="callout-strip">
-    <span><strong>提示：</strong>点击顶部「双击改字」可直接改写本页内容，完成后可一键导出原生 .pptx。</span>
-    <span class="badge">可编辑模板</span>
-  </div>
-</div>
-<div class="slide-footer">
+
+<div class="running-footer">
   <span>${deckTitle}</span>
   <span>02 / 02</span>
 </div>`,
