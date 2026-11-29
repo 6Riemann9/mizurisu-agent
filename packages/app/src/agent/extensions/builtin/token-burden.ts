@@ -13,8 +13,9 @@ const MODEL_PRICING_TABLE: Array<[RegExp, ModelPricing]> = [
   [/claude.*opus/i, { inputPerMillion: 15, outputPerMillion: 75 }],
   [/claude.*sonnet/i, { inputPerMillion: 3, outputPerMillion: 15 }],
   [/claude.*haiku/i, { inputPerMillion: 0.8, outputPerMillion: 4 }],
-  [/gpt-4\.1-mini|gpt-4o-mini|gpt-5-mini|o4-mini|o3-mini/i, { inputPerMillion: 0.4, outputPerMillion: 1.6 }],
-  [/gpt-4\.1|gpt-4o|gpt-5/i, { inputPerMillion: 2.5, outputPerMillion: 10 }],
+  [/gpt-(?:4\.1|4o|5|6)[-.](?:mini|nano)/i, { inputPerMillion: 0.4, outputPerMillion: 1.6 }],
+  [/o4-mini|o3-mini/i, { inputPerMillion: 0.4, outputPerMillion: 1.6 }],
+  [/gpt-4\.1|gpt-4o|gpt-5|gpt-6/i, { inputPerMillion: 2.5, outputPerMillion: 10 }],
   [/gemini.*flash/i, { inputPerMillion: 0.15, outputPerMillion: 0.6 }],
   [/gemini.*pro/i, { inputPerMillion: 1.25, outputPerMillion: 5 }],
   [/deepseek-reasoner|deepseek-r1/i, { inputPerMillion: 0.55, outputPerMillion: 2.19 }],
@@ -39,11 +40,13 @@ export function getEstimatedModelPricing(modelId: string): ModelPricing {
 export function estimateCostUsd(
   modelId: string,
   inputTokens: number,
-  outputTokens: number
+  outputTokens: number,
+  cacheReadTokens = 0
 ): number {
   const price = getEstimatedModelPricing(modelId);
   const cost =
     (Math.max(0, inputTokens) / 1_000_000) * price.inputPerMillion +
+    (Math.max(0, cacheReadTokens) / 1_000_000) * (price.inputPerMillion * 0.2) +
     (Math.max(0, outputTokens) / 1_000_000) * price.outputPerMillion;
   return Number(cost.toFixed(6));
 }
@@ -61,6 +64,7 @@ export function estimateTokenBurden(params: {
   contextWindow: number;
   modelId: string;
   perPluginToolTokens?: Record<string, number>;
+  measuredContextTokens?: number;
 }): TokenBurdenReport {
   const safeWindow =
     Number.isFinite(params.contextWindow) && params.contextWindow > 0
@@ -82,7 +86,7 @@ export function estimateTokenBurden(params: {
     } else if (Array.isArray(content)) {
       for (const blk of content) {
         if (!blk || typeof blk !== "object") continue;
-        const rec = blk as { type?: string; text?: string; thinking?: string };
+        const rec = blk as { type?: string; text?: string; thinking?: string; arguments?: unknown };
         if (rec.type === "image") historyChars += 3000;
         else if (typeof rec.text === "string") historyChars += rec.text.length;
         else if (typeof rec.thinking === "string") historyChars += rec.thinking.length;
@@ -94,28 +98,63 @@ export function estimateTokenBurden(params: {
   const historyTokens = historyChars > 0 ? Math.max(1, Math.ceil(historyChars / 3)) : 0;
 
   const totalEstimatedTokens = systemPromptTokens + toolSchemaTokens + historyTokens;
-  const usagePercent = Math.min(
-    100,
-    Math.round((totalEstimatedTokens / Math.max(1, budgetLimit)) * 100)
-  );
+
+  // 若未显式传入运行期实测上下文值，从最近一条带 usage 的助手消息反推单轮上下文水位（兼容刷新后历史会话）
+  let inferredMeasured: number | undefined;
+  for (let i = params.uiMessages.length - 1; i >= 0; i--) {
+    const u = params.uiMessages[i]?.usage;
+    if (!u) continue;
+    if (typeof u.lastPromptTokens === "number" && u.lastPromptTokens > 0) {
+      inferredMeasured = u.lastPromptTokens;
+      break;
+    }
+    const rawPromptSum =
+      (u.inputTokens || 0) + (u.cacheReadTokens || 0) + (u.cacheWriteTokens || 0);
+    if (rawPromptSum > 0) {
+      const rounds = Math.max(
+        1,
+        u.roundCount || (params.uiMessages[i]?.toolCalls?.length || 0) + 1
+      );
+      inferredMeasured = Math.min(safeWindow, Math.round(rawPromptSum / rounds));
+      break;
+    }
+  }
+
+  const effectiveMeasured =
+    typeof params.measuredContextTokens === "number" && params.measuredContextTokens > 0
+      ? params.measuredContextTokens
+      : inferredMeasured;
+  const isMeasured = Boolean(effectiveMeasured && effectiveMeasured > 0);
+  const effectiveContextTokens = isMeasured
+    ? Math.max(totalEstimatedTokens, effectiveMeasured!)
+    : totalEstimatedTokens;
+
+  const rawPercent = (effectiveContextTokens / Math.max(1, budgetLimit)) * 100;
+  const usagePercent =
+    effectiveContextTokens > 0 && rawPercent > 0 && rawPercent < 1
+      ? 1
+      : Math.min(100, Math.round(rawPercent));
 
   let sessionInput = 0;
+  let sessionCacheRead = 0;
   let sessionOutput = 0;
   let totalCost = 0;
   for (const msg of params.uiMessages) {
     if (msg.usage) {
       sessionInput += msg.usage.inputTokens || 0;
+      sessionCacheRead += msg.usage.cacheReadTokens || 0;
       sessionOutput += msg.usage.outputTokens || 0;
       totalCost += estimateCostUsd(
         msg.modelId || params.modelId,
         msg.usage.inputTokens || 0,
-        msg.usage.outputTokens || 0
+        msg.usage.outputTokens || 0,
+        msg.usage.cacheReadTokens || 0
       );
     }
   }
   // 若单条没有 modelId 记录但有汇总输入输出，保证非零估算
-  if (totalCost === 0 && (sessionInput > 0 || sessionOutput > 0)) {
-    totalCost = estimateCostUsd(params.modelId, sessionInput, sessionOutput);
+  if (totalCost === 0 && (sessionInput > 0 || sessionOutput > 0 || sessionCacheRead > 0)) {
+    totalCost = estimateCostUsd(params.modelId, sessionInput, sessionOutput, sessionCacheRead);
   }
 
   return {
@@ -123,6 +162,7 @@ export function estimateTokenBurden(params: {
     toolSchemaTokens,
     historyTokens,
     totalEstimatedTokens,
+    ...(isMeasured ? { measuredContextTokens: effectiveMeasured, isMeasured: true } : {}),
     contextWindow: safeWindow,
     budgetLimit,
     usagePercent,

@@ -148,26 +148,154 @@ export function parseSearxngJsonResults(rawJson: string, limit = 8): WebSearchRe
     }));
 }
 
+export function isPublicHttpUrl(rawUrl: string): boolean {
+  try {
+    const parsed = new URL(rawUrl.trim());
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return false;
+    if (parsed.username || parsed.password) return false;
+    const host = parsed.hostname.replace(/^\[|\]$/g, "").replace(/\.$/, "").toLowerCase();
+    if (!host) return false;
+    if (
+      host === "localhost" ||
+      host.endsWith(".localhost") ||
+      host.endsWith(".local") ||
+      host.endsWith(".internal")
+    ) {
+      return false;
+    }
+    const ipv4 = host.split(".");
+    if (ipv4.length === 4 && ipv4.every((p) => /^\d{1,3}$/.test(p))) {
+      const nums = ipv4.map(Number);
+      if (nums.some((n) => n < 0 || n > 255)) return false;
+      const [a, b] = nums;
+      if (a === 0 || a === 10 || a === 127) return false;
+      if (a === 169 && b === 254) return false;
+      if (a === 172 && b >= 16 && b <= 31) return false;
+      if (a === 192 && b === 168) return false;
+      if (a === 100 && b >= 64 && b <= 127) return false;
+      if (a >= 224) return false;
+    }
+    if (
+      host.includes(":") &&
+      (host === "::" ||
+        host === "::1" ||
+        host.startsWith("fe80:") ||
+        host.startsWith("fc") ||
+        host.startsWith("fd") ||
+        host.startsWith("::ffff:"))
+    ) {
+      return false;
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function looksLikeEmptySpaShell(
+  rawHtml: string,
+  extractedMarkdown: string
+): boolean {
+  if (!rawHtml || rawHtml.length <= 800) return false;
+  const bodyWithoutHeading = extractedMarkdown.replace(/^#\s+[^\n]*\n*/i, "").trim();
+  if (bodyWithoutHeading.length >= 140) return false;
+  return /(?:<script\b[^>]*src=|id=["'](?:root|app|__next)["']|__NEXT_DATA__|__NUXT__|window\.__INITIAL_STATE__)/i.test(
+    rawHtml
+  );
+}
+
 async function performRawFetch(
   url: string,
-  runtimeCtx?: ExtensionRuntimeContext
+  runtimeCtx?: ExtensionRuntimeContext,
+  options?: { headers?: Record<string, string>; bypassLocalProxy?: boolean }
 ): Promise<{ ok: boolean; status: number; text: string }> {
   const proxyBase = runtimeCtx?.settings.webProxyUrl?.trim();
+  const viteEnv = (import.meta as { env?: { DEV?: boolean; VITEST?: unknown } }).env;
+  const isDevWeb =
+    runtimeCtx?.platform.kind === "web" &&
+    !proxyBase &&
+    !options?.bypassLocalProxy &&
+    Boolean(viteEnv?.DEV) &&
+    !viteEnv?.VITEST &&
+    /^https?:\/\//i.test(url);
+
   const targetUrl =
     runtimeCtx?.platform.kind === "web" && proxyBase
       ? `${proxyBase.replace(/\/+$/, "")}/?url=${encodeURIComponent(url)}`
-      : url;
+      : isDevWeb
+        ? `/api/web-proxy?url=${encodeURIComponent(url)}`
+        : url;
 
-  if (runtimeCtx?.platform.fetchWebUrl && !(runtimeCtx.platform.kind === "web" && proxyBase)) {
+  if (
+    runtimeCtx?.platform.fetchWebUrl &&
+    !isDevWeb &&
+    !(runtimeCtx.platform.kind === "web" && proxyBase)
+  ) {
     return await runtimeCtx.platform.fetchWebUrl(targetUrl);
   }
   const fetchImpl = runtimeCtx?.platform.getFetch() ?? globalThis.fetch;
-  const res = await fetchImpl(targetUrl);
-  return {
-    ok: res.ok,
-    status: res.status,
-    text: await res.text(),
-  };
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 15000);
+  try {
+    const res = await fetchImpl(targetUrl, {
+      ...(options?.headers ? { headers: options.headers } : {}),
+      signal: controller.signal,
+    });
+    return {
+      ok: res.ok,
+      status: res.status,
+      text: await res.text(),
+    };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function fetchViaJinaReader(
+  url: string,
+  maxChars: number,
+  runtimeCtx?: ExtensionRuntimeContext
+): Promise<
+  | { kind: "ok"; markdown: string }
+  | { kind: "captcha" }
+  | { kind: "failed"; reason: string }
+> {
+  if (!isPublicHttpUrl(url)) {
+    return { kind: "failed", reason: "非公网 HTTP/HTTPS 地址不支持外部阅读器提取" };
+  }
+  const readerUrl = `https://r.jina.ai/${url}`;
+  try {
+    const res = await performRawFetch(readerUrl, runtimeCtx, {
+      bypassLocalProxy: true,
+      headers: {
+        Accept: "text/plain, text/markdown;q=0.9, */*;q=0.8",
+        "X-Return-Format": "markdown",
+      },
+    });
+    if (!res.ok) {
+      return { kind: "failed", reason: `HTTP ${res.status}` };
+    }
+    if (looksLikeRateLimitOrCaptcha(res.text)) {
+      return { kind: "captcha" };
+    }
+    const clean = res.text.trim();
+    if (clean.length < 40) {
+      return { kind: "failed", reason: "阅读器返回正文过短" };
+    }
+    const clipped =
+      clean.length <= maxChars
+        ? clean
+        : `${clean.slice(0, maxChars)}\n\n...(正文已截断，共 ${clean.length} 字)`;
+    return {
+      kind: "ok",
+      markdown: `[通过只读网页阅读器提取正文：${url}]\n\n${clipped}`,
+    };
+  } catch (err) {
+    return {
+      kind: "failed",
+      reason: err instanceof Error ? err.message : String(err),
+    };
+  }
 }
 
 const webSearchParams = obj({
@@ -292,53 +420,81 @@ export const webAccessExtension: MizurisuExtension = {
     const fetchUrlTool: AgentTool<typeof fetchUrlParams> = {
       name: "fetch_url",
       label: "抓取网页正文",
-      description: "抓取指定 HTTP/HTTPS 网页并清洗为结构化 Markdown 文本。",
+      description: "抓取指定 HTTP/HTTPS 网页并清洗为结构化 Markdown 文本（支持 SPA 与只读阅读器兜底）。",
       parameters: fetchUrlParams,
       execute: async (_id, params) => {
         const url = params.url.trim();
         if (!/^https?:\/\//i.test(url)) {
           throw new Error("仅支持抓取 HTTP/HTTPS 协议网址");
         }
+        const maxChars = params.maxChars ?? 12000;
+        let primaryErrMsg = "";
+        let primaryStatus = 0;
+
         try {
           const res = await performRawFetch(url, runtimeCtx);
-          if (!res.ok) {
+          if (res.ok) {
+            if (looksLikeRateLimitOrCaptcha(res.text)) {
+              return {
+                content: [{ type: "text", text: `目标网页返回人机验证/反爬拦截页，无法直接提取正文：${url}` }],
+                details: { url, captcha: true },
+                isError: true,
+              };
+            }
+            const markdown = htmlToReadableMarkdown(res.text, maxChars);
+            if (!looksLikeEmptySpaShell(res.text, markdown)) {
+              return {
+                content: [{ type: "text", text: markdown || "网页正文为空。" }],
+                details: { url, chars: markdown.length },
+              };
+            }
+            primaryErrMsg = "目标网页为前端动态渲染壳，静态 HTML 缺少正文";
+          } else {
+            primaryStatus = res.status;
+            primaryErrMsg = `目标站点返回 HTTP ${res.status}`;
+          }
+        } catch (err) {
+          primaryErrMsg = err instanceof Error ? err.message : String(err);
+        }
+
+        // 直连遇到跨域拦截、动态渲染空壳或 403/406/5xx 时，对公开 URL 自动回退只读阅读器提取原文
+        const shouldTryReader =
+          isPublicHttpUrl(url) &&
+          (primaryStatus === 0 || [403, 406, 412, 429, 500, 502, 503, 504].includes(primaryStatus));
+
+        if (shouldTryReader) {
+          const readerRes = await fetchViaJinaReader(url, maxChars, runtimeCtx);
+          if (readerRes.kind === "ok") {
             return {
-              content: [{ type: "text", text: `抓取失败：目标站点返回 HTTP ${res.status}` }],
-              details: { url, status: res.status },
-              isError: true,
+              content: [{ type: "text", text: readerRes.markdown }],
+              details: { url, chars: readerRes.markdown.length, source: "jina-reader" },
             };
           }
-          if (looksLikeRateLimitOrCaptcha(res.text)) {
+          if (readerRes.kind === "captcha") {
             return {
-              content: [{ type: "text", text: `目标网页返回人机验证/反爬拦截页，无法直接提取正文：${url}` }],
+              content: [{ type: "text", text: `目标网页触发人机验证或访问保护，无法提取正文：${url}` }],
               details: { url, captcha: true },
               isError: true,
             };
           }
-          const markdown = htmlToReadableMarkdown(res.text, params.maxChars ?? 12000);
-          return {
-            content: [{ type: "text", text: markdown || "网页正文为空。" }],
-            details: { url, chars: markdown.length },
-          };
-        } catch (err) {
-          const msg = err instanceof Error ? err.message : String(err);
-          const hint =
-            runtimeCtx?.platform.kind === "web"
-              ? "（浏览器直连跨域受限，可改用桌面客户端或在设置配置抓取代理）"
-              : "";
-          return {
-            content: [{ type: "text", text: `抓取网页失败：${msg} ${hint}` }],
-            details: { url, error: msg },
-            isError: true,
-          };
         }
+
+        const hint =
+          runtimeCtx?.platform.kind === "web" && !runtimeCtx?.settings.webProxyUrl
+            ? "（浏览器直连跨域受限，可改用桌面客户端或在设置配置抓取代理）"
+            : "";
+        return {
+          content: [{ type: "text", text: `抓取网页失败：${primaryErrMsg} ${hint}`.trim() }],
+          details: { url, ...(primaryStatus ? { status: primaryStatus } : {}), error: primaryErrMsg },
+          isError: true,
+        };
       },
     };
 
     api.registerTool(webSearchTool);
     api.registerTool(fetchUrlTool);
     api.injectSystemPrompt(
-      "- 当需要最新行业数据、政策条文或外部公开事实而本地工作区缺少依据时，可先调用 `web_search` 检索并用 `fetch_url` 核验正文。"
+      "- 当用户提供网页链接（HTTP/HTTPS URL）要求阅读、总结或制作汇报时，**务必先调用 `fetch_url` 读取网页原文**，切勿未调用工具就声称无法联网；当需要最新行业数据、政策条文或外部公开事实而本地工作区缺少依据时，可先调用 `web_search` 检索并用 `fetch_url` 核验正文。"
     );
   },
 };

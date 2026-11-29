@@ -67,7 +67,7 @@ export function buildSystemPrompt(options: {
    - **防溢出自检闭环**：每次调用 \`slides_create\` 或 \`slides_update_slide\` 后必须查看返回的体检报告，如有任何黑名单违规或 1280×720 溢出提示，立刻调用 \`slides_update_slide\` 精简修正直到 0 报错！
 4. **运行环境说明**：
 ${desktopHint}
-5. **交付反馈**：生成或更新文件后，明确告知用户文件路径与关键改动摘要；系统会自动在预览面板打开最新修改的文档。
+5. **交付反馈**：生成或更新文件后，明确告知用户文件路径与关键改动摘要；可使用标准 Markdown 相对链接 \`[显示名称](工作区文件路径)\` 引用已生成文档，用户点击即可直接在右侧文档工作台打开预览。
 6. **语言**：默认使用清晰简洁的简体中文回复（除非用户要求其他语言）。
 ${planModeSection}${projectInstructionSection}${skillSection}${customPreferenceSection}${extensionSection}
 ## 当前工作区文件清单

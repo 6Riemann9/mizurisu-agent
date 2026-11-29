@@ -137,6 +137,18 @@ const pptReadParams = obj({
 
 const slidesReadParams = obj({
   path: str({ description: ".slides.html（或 .deck.html）幻灯片文件路径" }),
+  slideIndex: opt(
+    int({
+      description: "可选：仅读取指定页码（从 1 开始）的完整 HTML 与备注，大幅节省上下文 Token",
+      minimum: 1,
+    })
+  ),
+  includeHtml: opt(
+    bool({
+      description:
+        "是否返回所有页完整 HTML 源码，默认 false（仅返回标题、纯文本摘要、备注与体检结果；局部改页时建议传 slideIndex）",
+    })
+  ),
 });
 
 const slidesCreateParams = obj({
@@ -307,6 +319,23 @@ function formatSlideValidationSummary(report: SlideValidationReport): string {
     `体检结果：发现 ${report.issues.length} 项问题（ok=${report.ok}，共 ${report.slideCount} 页），请根据下方逐页提示调用 slides_update_slide 修复：`,
     ...lines,
   ].join("\n");
+}
+
+function extractSlidePlainTextPreview(slideHtml: string, maxChars = 220): string {
+  const plain = slideHtml
+    .replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi, " ")
+    .replace(/<svg\b[^>]*>[\s\S]*?<\/svg>/gi, " [SVG图表] ")
+    .replace(/<[^>]+>/g, " ")
+    .replace(/&nbsp;/gi, " ")
+    .replace(/&amp;/gi, "&")
+    .replace(/&lt;/gi, "<")
+    .replace(/&gt;/gi, ">")
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;|&apos;/gi, "'")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (plain.length <= maxChars) return plain;
+  return `${plain.slice(0, maxChars)}...`;
 }
 
 export function createOfficeTools(vfs: WorkspaceVFS): AgentTool[] {
@@ -492,25 +521,75 @@ export function createOfficeTools(vfs: WorkspaceVFS): AgentTool[] {
     name: "slides_read",
     label: "读取 HTML 幻灯片",
     description:
-      "读取 .slides.html 演示文稿的标题、主题、每页 HTML 片段与演讲者备注，并执行 CSS/溢出体检。",
+      "读取 .slides.html 演示文稿的结构摘要、演讲者备注与 CSS/溢出体检结果；传 slideIndex 可按页精准读取完整 HTML。",
     parameters: slidesReadParams,
     execute: async (_id, params) => {
       const html = await vfs.readText(params.path);
       const deck = parseSlidesHtmlDocument(html);
       const validation = validateSlidesHtml(html);
+
+      if (params.slideIndex !== undefined) {
+        if (params.slideIndex < 1 || params.slideIndex > deck.slides.length) {
+          throw new Error(
+            `幻灯片页码 ${params.slideIndex} 超出范围（共 ${deck.slides.length} 页，页码从 1 开始）`
+          );
+        }
+        const target = deck.slides[params.slideIndex - 1];
+        const payload = {
+          path: params.path,
+          title: deck.title,
+          theme: deck.theme,
+          slideCount: deck.slides.length,
+          slide: {
+            slideIndex: params.slideIndex,
+            title: target.title,
+            notes: target.notes || "",
+            html: target.html,
+          },
+          validation,
+        };
+        return {
+          content: [{ type: "text", text: JSON.stringify(payload, null, 2) }],
+          details: {
+            path: params.path,
+            slideIndex: params.slideIndex,
+            slideCount: deck.slides.length,
+            ok: validation.ok,
+          },
+        };
+      }
+
+      const includeHtml = params.includeHtml === true;
       const payload = {
         path: params.path,
         title: deck.title,
         theme: deck.theme,
         slideCount: deck.slides.length,
-        customCss: deck.customCss,
-        slides: deck.slides.map((s, idx) => ({
-          slideIndex: idx + 1,
-          title: s.title,
-          notes: s.notes || "",
-          html: s.html,
-        })),
+        ...(includeHtml
+          ? { customCss: deck.customCss }
+          : { customCssChars: deck.customCss?.length || 0 }),
+        slides: deck.slides.map((s, idx) =>
+          includeHtml
+            ? {
+                slideIndex: idx + 1,
+                title: s.title,
+                notes: s.notes || "",
+                html: s.html,
+              }
+            : {
+                slideIndex: idx + 1,
+                title: s.title,
+                notes: s.notes || "",
+                textPreview: extractSlidePlainTextPreview(s.html),
+                htmlChars: s.html.length,
+              }
+        ),
         validation,
+        ...(includeHtml
+          ? {}
+          : {
+              hint: "已启用轻量摘要模式（节省上下文 Token）；如需查看或修改特定页源码，请传 slideIndex 或 includeHtml: true。",
+            }),
       };
       return {
         content: [{ type: "text", text: JSON.stringify(payload, null, 2) }],
@@ -518,6 +597,7 @@ export function createOfficeTools(vfs: WorkspaceVFS): AgentTool[] {
           path: params.path,
           slideCount: deck.slides.length,
           ok: validation.ok,
+          includeHtml,
         },
       };
     },
@@ -557,7 +637,11 @@ export function createOfficeTools(vfs: WorkspaceVFS): AgentTool[] {
               snapshotNote: "HTML 幻灯片同步导出 PPTX 前快照",
             });
             pptxPath = pptxMeta.path;
-            pptxNote = `\n已同步导出原生 PPTX：${pptxMeta.path} (${pptxMeta.size} 字节)。`;
+            const notesCount = params.slides.filter((s) => Boolean(s.notes?.trim())).length;
+            pptxNote =
+              notesCount > 0
+                ? `\n已同步导出原生 PPTX：${pptxMeta.path} (${pptxMeta.size} 字节，已自动写入 ${notesCount}/${params.slides.length} 页演讲者备注，无需再调用 ppt_read/ppt_update 补写备注)。`
+                : `\n已同步导出原生 PPTX：${pptxMeta.path} (${pptxMeta.size} 字节)。`;
           } catch (err) {
             const msg = err instanceof Error ? err.message : String(err);
             pptxNote = `\n自动导出 .pptx 失败（.slides.html 已成功落盘，可在预览台点击「导出 PPTX」重试）：${msg}`;

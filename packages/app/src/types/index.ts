@@ -204,6 +204,9 @@ export interface TokenBurdenReport {
   toolSchemaTokens: number;
   historyTokens: number;
   totalEstimatedTokens: number;
+  /** 若存在来自模型 API 的最新单轮上下文实测值，优先用于真实上下文水位计算 */
+  measuredContextTokens?: number;
+  isMeasured?: boolean;
   contextWindow: number;
   budgetLimit: number;
   usagePercent: number;
@@ -222,7 +225,12 @@ export interface MessageUsage {
   inputTokens: number;
   outputTokens: number;
   cacheReadTokens?: number;
+  cacheWriteTokens?: number;
   totalTokens: number;
+  /** 本条回复最后一次模型请求的单轮上下文输入规模（input + cacheRead + cacheWrite） */
+  lastPromptTokens?: number;
+  /** 本条回复内部触发的大模型推理轮次数 */
+  roundCount?: number;
 }
 
 export type PermissionMode = "plan" | "ask" | "auto-edits" | "full-auto";

@@ -12,6 +12,7 @@ export function TokenBurdenBar() {
     sessions,
     activeSessionId,
     tokenBurden,
+    tokenBurdenBySession,
     billing,
     settings,
     isStreaming,
@@ -22,28 +23,36 @@ export function TokenBurdenBar() {
   const session = sessions.find((s) => s.id === activeSessionId) ?? sessions[0];
 
   const report = useMemo(() => {
-    if (tokenBurden && session?.messages.length) return tokenBurden;
+    const liveReport =
+      (session?.id ? tokenBurdenBySession?.[session.id] : undefined) ??
+      (tokenBurden && session?.id === activeSessionId ? tokenBurden : undefined);
+    if (liveReport && session?.messages.length) return liveReport;
     if (!session || session.messages.length === 0) return null;
 
     const modelInfo =
       models.find((m) => m.id === config.selectedModelId) ??
       inferModelMetadata(config.selectedModelId || "gpt-4o", config);
 
-    const historyText = session.messages
-      .map((m) => `${m.content || ""}\n${m.thinking || ""}`)
-      .join("\n");
+    const historyMessages = session.messages.map((m) => {
+      const toolSummary = (m.toolCalls || [])
+        .map((tc) => `[${tc.name}] ${JSON.stringify(tc.args || {})} ${(tc.resultText || "").slice(0, 600)}`)
+        .join("\n");
+      return {
+        role: m.role as "user" | "assistant",
+        content: [m.content || "", m.thinking || "", toolSummary].filter(Boolean).join("\n"),
+        timestamp: m.createdAt,
+      };
+    });
 
     return estimateTokenBurden({
-      systemPrompt: historyText.slice(0, 600),
+      systemPrompt: "",
       tools: [],
-      historyMessages: [
-        { role: "user", content: historyText, timestamp: session.updatedAt },
-      ],
+      historyMessages: historyMessages as never,
       uiMessages: session.messages,
       contextWindow: modelInfo.contextWindow,
       modelId: modelInfo.id,
     });
-  }, [tokenBurden, session, models, config]);
+  }, [tokenBurden, tokenBurdenBySession, activeSessionId, session, models, config]);
 
   if (!pluginEnabled || !report || !session || session.messages.length === 0) {
     return null;
@@ -57,7 +66,14 @@ export function TokenBurdenBar() {
     billing.remainingUsd < 1;
 
   const consoleLinks = getMizurisuConsoleLinks(config.baseUrl);
-  const detailText = `系统提示词 ~${report.systemPromptTokens.toLocaleString()} · 工具 ~${report.toolSchemaTokens.toLocaleString()} · 历史 ~${report.historyTokens.toLocaleString()} / 裁剪预算 ${report.budgetLimit.toLocaleString()} tokens（费用为按公开参考价估算，实际以中转站扣费为准）`;
+  const hasAnyTokens =
+    report.totalEstimatedTokens > 0 || (report.measuredContextTokens ?? 0) > 0;
+  const percentText =
+    report.usagePercent === 0 && hasAnyTokens ? "<1%" : `${report.usagePercent}%`;
+  const detailText =
+    report.isMeasured && report.measuredContextTokens
+      ? `最新单轮实测上下文 ${report.measuredContextTokens.toLocaleString()} / 裁剪预算 ${report.budgetLimit.toLocaleString()} tokens（模型窗口 ${report.contextWindow.toLocaleString()}；静态系统提示词 ~${report.systemPromptTokens.toLocaleString()} + 工具 ${report.toolSchemaTokens.toLocaleString()}；费用按公开参考价估算）`
+      : `系统提示词 ~${report.systemPromptTokens.toLocaleString()} · 工具 ~${report.toolSchemaTokens.toLocaleString()} · 历史 ~${report.historyTokens.toLocaleString()} / 裁剪预算 ${report.budgetLimit.toLocaleString()} tokens（费用为按公开参考价估算，实际以中转站扣费为准）`;
 
   return (
     <div className="mb-1.5 px-2.5 py-1 rounded-md border border-[var(--border-hairline)] bg-[var(--bg-surface)]/80 flex flex-wrap items-center justify-between gap-2 text-[11px] text-[var(--text-muted)]">
@@ -75,7 +91,7 @@ export function TokenBurdenBar() {
               )}
             />
             <span className="tabular-nums font-mono">
-              上下文 {report.usagePercent}%
+              上下文 {percentText}
             </span>
             <span className="w-16 h-1.5 rounded-full bg-[var(--bg-elevated)] overflow-hidden hidden sm:inline-block">
               <span
@@ -87,7 +103,11 @@ export function TokenBurdenBar() {
                       ? "bg-[var(--status-warning)]"
                       : "bg-[var(--accent)]"
                 )}
-                style={{ width: `${Math.min(100, Math.max(4, report.usagePercent))}%` }}
+                style={{
+                  width: `${
+                    hasAnyTokens ? Math.min(100, Math.max(2, report.usagePercent)) : 0
+                  }%`,
+                }}
               />
             </span>
           </div>

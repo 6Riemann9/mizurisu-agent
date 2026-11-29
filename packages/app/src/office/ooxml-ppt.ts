@@ -140,6 +140,254 @@ function setDrawingParagraphText(doc: Document, paragraph: Element, text: string
   paragraph.appendChild(r);
 }
 
+function escapeXmlText(text: string): string {
+  return text
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&apos;");
+}
+
+const DEFAULT_NOTES_MASTER_XML = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<p:notesMaster xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main">
+  <p:cSld>
+    <p:spTree>
+      <p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr>
+      <p:grpSpPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/><a:chOff x="0" y="0"/><a:chExt cx="0" cy="0"/></a:xfrm></p:grpSpPr>
+    </p:spTree>
+  </p:cSld>
+  <p:clrMap bg1="lt1" tx1="dk1" bg2="lt2" tx2="dk2" accent1="accent1" accent2="accent2" accent3="accent3" accent4="accent4" accent5="accent5" accent6="accent6" hlink="hlink" folHlink="folHlink"/>
+</p:notesMaster>`;
+
+function buildNotesParagraphsXml(notesText: string): string {
+  const lines = notesText.replace(/\r\n/g, "\n").split("\n");
+  if (lines.length === 0 || (lines.length === 1 && lines[0] === "")) {
+    return `<a:p><a:endParaRPr lang="zh-CN"/></a:p>`;
+  }
+  return lines
+    .map((line) =>
+      line.length > 0
+        ? `<a:p><a:r><a:rPr lang="zh-CN" dirty="0"/><a:t>${escapeXmlText(line)}</a:t></a:r></a:p>`
+        : `<a:p><a:endParaRPr lang="zh-CN"/></a:p>`
+    )
+    .join("");
+}
+
+function buildNotesSlideXml(notesText: string): string {
+  return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<p:notes xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main">
+  <p:cSld>
+    <p:spTree>
+      <p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr>
+      <p:grpSpPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/><a:chOff x="0" y="0"/><a:chExt cx="0" cy="0"/></a:xfrm></p:grpSpPr>
+      <p:sp>
+        <p:nvSpPr><p:cNvPr id="2" name="Slide Image Placeholder 1"/><p:cNvSpPr><a:spLocks noGrp="1" noRot="1" noChangeAspect="1"/></p:cNvSpPr><p:nvPr><p:ph type="sldImg"/></p:nvPr></p:nvSpPr>
+        <p:spPr/>
+      </p:sp>
+      <p:sp>
+        <p:nvSpPr><p:cNvPr id="3" name="Notes Placeholder 2"/><p:cNvSpPr><a:spLocks noGrp="1"/></p:cNvSpPr><p:nvPr><p:ph type="body" idx="1"/></p:nvPr></p:nvSpPr>
+        <p:spPr/>
+        <p:txBody><a:bodyPr/><a:lstStyle/>${buildNotesParagraphsXml(notesText)}</p:txBody>
+      </p:sp>
+    </p:spTree>
+  </p:cSld>
+  <p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr>
+</p:notes>`;
+}
+
+async function ensureContentTypeOverride(
+  zip: JSZip,
+  partName: string,
+  contentType: string
+): Promise<void> {
+  const ctFile = zip.file("[Content_Types].xml");
+  if (!ctFile) return;
+  const xml = await ctFile.async("string");
+  if (xml.includes(`PartName="${partName}"`)) return;
+  const overrideTag = `<Override PartName="${partName}" ContentType="${contentType}"/>`;
+  if (xml.includes("</Types>")) {
+    zip.file("[Content_Types].xml", xml.replace("</Types>", `${overrideTag}</Types>`));
+  }
+}
+
+async function ensureRelsEntry(
+  zip: JSZip,
+  relsPath: string,
+  relType: string,
+  target: string
+): Promise<void> {
+  const existing = zip.file(relsPath);
+  const raw = existing
+    ? await existing.async("string")
+    : `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"></Relationships>`;
+
+  if (raw.includes(`Target="${target}"`) && raw.includes(`Type="${relType}"`)) {
+    return;
+  }
+
+  let maxId = 0;
+  for (const m of raw.matchAll(/Id="rId(\d+)"/g)) {
+    const num = Number(m[1]);
+    if (Number.isFinite(num) && num > maxId) maxId = num;
+  }
+  const nextId = `rId${maxId + 1}`;
+  const tag = `<Relationship Id="${nextId}" Type="${relType}" Target="${target}"/>`;
+  const nextXml = raw.includes("</Relationships>")
+    ? raw.replace("</Relationships>", `${tag}</Relationships>`)
+    : raw.replace(/<Relationships([^>]*)\/>/, `<Relationships$1>${tag}</Relationships>`);
+  zip.file(relsPath, nextXml);
+}
+
+/** 精准查找备注页的正文文本框（优先匹配 <p:ph type="body"/>，避开 sldNum 页码占位符） */
+function findNotesBodyTxBody(noteDoc: Document): Element | undefined {
+  const shapes = getElementsByTagLocal(noteDoc, "sp");
+  for (const sp of shapes) {
+    const phs = getElementsByTagLocal(sp, "ph");
+    if (phs.some((ph) => (ph.getAttribute("type") || "").toLowerCase() === "body")) {
+      const body = getDirectChildrenByLocal(sp, "txBody")[0];
+      if (body) return body;
+    }
+  }
+  for (const sp of shapes) {
+    const phs = getElementsByTagLocal(sp, "ph");
+    const isMetaPh = phs.some((ph) => {
+      const t = (ph.getAttribute("type") || "").toLowerCase();
+      return t === "sldimg" || t === "sldnum" || t === "dt" || t === "hdr" || t === "ftr";
+    });
+    if (!isMetaPh) {
+      const body = getDirectChildrenByLocal(sp, "txBody")[0];
+      if (body) return body;
+    }
+  }
+  const txBodies = getElementsByTagLocal(noteDoc, "txBody");
+  return txBodies[1] || txBodies[0];
+}
+
+/**
+ * 为指定页码写入或新建合规的 OOXML 演讲者备注（notesSlide + notesMaster + Content_Types）
+ */
+export async function ensureSlideNotesInZip(
+  zip: JSZip,
+  slideIdx: number,
+  notesText: string,
+  parser = new DOMParser(),
+  serializer = new XMLSerializer()
+): Promise<boolean> {
+  const relPath = `ppt/slides/_rels/slide${slideIdx}.xml.rels`;
+  const relFile = zip.file(relPath);
+  if (relFile) {
+    const relXml = await relFile.async("string");
+    const m = relXml.match(/Target="\.\.\/notesSlides\/(notesSlide\d+\.xml)"/i);
+    if (m) {
+      const notePath = `ppt/notesSlides/${m[1]}`;
+      const noteFile = zip.file(notePath);
+      if (noteFile) {
+        const noteXml = await noteFile.async("string");
+        const noteDoc = parser.parseFromString(noteXml, "application/xml");
+        const targetBody = findNotesBodyTxBody(noteDoc);
+        if (targetBody) {
+          const oldParas = getDirectChildrenByLocal(targetBody, "p");
+          for (const oldP of oldParas) {
+            targetBody.removeChild(oldP);
+          }
+          const lines = notesText.replace(/\r\n/g, "\n").split("\n");
+          for (const line of lines.length > 0 ? lines : [""]) {
+            const p = noteDoc.createElementNS(DML_NS, "a:p");
+            if (line.length > 0) {
+              const r = noteDoc.createElementNS(DML_NS, "a:r");
+              const t = noteDoc.createElementNS(DML_NS, "a:t");
+              t.textContent = line;
+              r.appendChild(t);
+              p.appendChild(r);
+            }
+            targetBody.appendChild(p);
+          }
+          zip.file(notePath, serializer.serializeToString(noteDoc));
+          return true;
+        }
+      }
+    }
+  }
+
+  // 若无 notesSlide，则按 OOXML 标准新建 notesMaster1 与对应 notesSlide
+  if (!zip.file("ppt/notesMasters/notesMaster1.xml")) {
+    zip.file("ppt/notesMasters/notesMaster1.xml", DEFAULT_NOTES_MASTER_XML);
+    const hasTheme = Boolean(zip.file("ppt/theme/theme1.xml"));
+    const masterRels = hasTheme
+      ? `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/theme" Target="../theme/theme1.xml"/></Relationships>`
+      : `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"></Relationships>`;
+    zip.file("ppt/notesMasters/_rels/notesMaster1.xml.rels", masterRels);
+    await ensureContentTypeOverride(
+      zip,
+      "/ppt/notesMasters/notesMaster1.xml",
+      "application/vnd.openxmlformats-officedocument.presentationml.notesMaster+xml"
+    );
+  }
+
+  let noteNumber = slideIdx;
+  while (zip.file(`ppt/notesSlides/notesSlide${noteNumber}.xml`)) {
+    noteNumber++;
+  }
+  const noteFileName = `notesSlide${noteNumber}.xml`;
+  const notePath = `ppt/notesSlides/${noteFileName}`;
+  const noteRelsPath = `ppt/notesSlides/_rels/${noteFileName}.rels`;
+
+  zip.file(notePath, buildNotesSlideXml(notesText));
+  zip.file(
+    noteRelsPath,
+    `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slide" Target="../slides/slide${slideIdx}.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/notesMaster" Target="../notesMasters/notesMaster1.xml"/></Relationships>`
+  );
+  await ensureRelsEntry(
+    zip,
+    relPath,
+    "http://schemas.openxmlformats.org/officeDocument/2006/relationships/notesSlide",
+    `../notesSlides/${noteFileName}`
+  );
+  await ensureContentTypeOverride(
+    zip,
+    `/${notePath}`,
+    "application/vnd.openxmlformats-officedocument.presentationml.notesSlide+xml"
+  );
+  return true;
+}
+
+/**
+ * 为已生成的 PPTX 字节数组批量注入每页演讲者备注（1 对 1 按页序对应）
+ */
+export async function injectNotesIntoPptxBytes(
+  bytes: Uint8Array,
+  notesBySlideIndex: Array<string | undefined>
+): Promise<Uint8Array> {
+  // 非有效 ZIP/PPTX 数据（如轻量化测试占位字节）直接安全原样返回
+  if (bytes.length < 4 || bytes[0] !== 0x50 || bytes[1] !== 0x4b) return bytes;
+  const hasAnyNotes = notesBySlideIndex.some((n) => typeof n === "string" && n.trim().length > 0);
+  if (!hasAnyNotes) return bytes;
+
+  const zip = await JSZip.loadAsync(bytes);
+  const parser = new DOMParser();
+  const serializer = new XMLSerializer();
+
+  const slidePaths = Object.keys(zip.files)
+    .filter((p) => /^ppt\/slides\/slide\d+\.xml$/i.test(p))
+    .sort((a, b) => {
+      const na = Number(a.match(/(\d+)\.xml$/)?.[1] || 0);
+      const nb = Number(b.match(/(\d+)\.xml$/)?.[1] || 0);
+      return na - nb;
+    });
+
+  let changed = false;
+  for (let i = 0; i < slidePaths.length && i < notesBySlideIndex.length; i++) {
+    const noteText = notesBySlideIndex[i]?.trim();
+    if (!noteText) continue;
+    const slideIdx = Number(slidePaths[i].match(/(\d+)\.xml$/)?.[1] || i + 1);
+    const ok = await ensureSlideNotesInZip(zip, slideIdx, noteText, parser, serializer);
+    if (ok) changed = true;
+  }
+
+  return changed ? await zip.generateAsync({ type: "uint8array" }) : bytes;
+}
+
 /**
  * 纯 JS OOXML 原地更新既有 `.pptx` 演示文稿，完整保留企业母版、主题、背景、图形与动画。
  */
@@ -244,37 +492,12 @@ export async function updatePptDocumentInPlace(
       modifiedSlideSet.add(slideIdx);
     }
 
-    // 如有 notesSlides 则同步更新对应页备注
+    // 更新或补建对应页演讲者备注
     if (perSlide?.notes !== undefined) {
-      const relPath = `ppt/slides/_rels/slide${slideIdx}.xml.rels`;
-      const relFile = zip.file(relPath);
-      if (relFile) {
-        const relXml = await relFile.async("string");
-        const m = relXml.match(/Target="\.\.\/notesSlides\/(notesSlide\d+\.xml)"/i);
-        if (m) {
-          const notePath = `ppt/notesSlides/${m[1]}`;
-          const noteFile = zip.file(notePath);
-          if (noteFile) {
-            const noteXml = await noteFile.async("string");
-            const noteDoc = parser.parseFromString(noteXml, "application/xml");
-            const txBodies = getElementsByTagLocal(noteDoc, "txBody");
-            const targetBody = txBodies[1] || txBodies[0];
-            if (targetBody) {
-              const paras = getDirectChildrenByLocal(targetBody, "p");
-              if (paras.length > 0) {
-                setDrawingParagraphText(noteDoc, paras[0], perSlide.notes);
-                for (let i = 1; i < paras.length; i++) {
-                  for (const t of getElementsByTagLocal(paras[i], "t")) {
-                    t.textContent = "";
-                  }
-                }
-                zip.file(notePath, serializer.serializeToString(noteDoc));
-                modifiedSlideSet.add(slideIdx);
-                details.push(`更新第 ${slideIdx} 页演讲者备注`);
-              }
-            }
-          }
-        }
+      const noted = await ensureSlideNotesInZip(zip, slideIdx, perSlide.notes, parser, serializer);
+      if (noted) {
+        modifiedSlideSet.add(slideIdx);
+        details.push(`更新第 ${slideIdx} 页演讲者备注`);
       }
     }
   }

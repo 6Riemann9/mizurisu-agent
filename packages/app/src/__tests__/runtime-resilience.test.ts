@@ -505,11 +505,13 @@ describe("客户级运行时韧性、错误诊断与模型智能分类", () => {
       "我将先创建交付文档 report.md。\n\n已完成 report.md 写入，请在右侧预览。"
     );
     expect(lastAssistant?.thinking).toBe("先检查并写入交付文件\n\n补充总结交付结果");
-    expect(lastAssistant?.usage).toEqual({
+    expect(lastAssistant?.usage).toMatchObject({
       inputTokens: 260,
       outputTokens: 95,
       cacheReadTokens: 35,
       totalTokens: 355,
+      lastPromptTokens: 185,
+      roundCount: 2,
     });
   });
 

@@ -222,6 +222,7 @@ export interface AppState {
   pendingApproval: ApprovalRequest | null;
   pendingQuestionnaire: QuestionnaireRequest | null;
   tokenBurden?: TokenBurdenReport;
+  tokenBurdenBySession: Record<string, TokenBurdenReport>;
   composerDraft?: string;
   settingsOpen: boolean;
   shortcutHelpOpen: boolean;
@@ -554,9 +555,13 @@ export const useAppStore = create<AppState>((set, get) => {
         await get().handoffActiveSession(payload);
       },
       onTokenBurdenUpdate: (report) => {
-        if (targetSessionId === get().activeSessionId) {
-          set({ tokenBurden: report });
-        }
+        set((state) => ({
+          tokenBurdenBySession: {
+            ...state.tokenBurdenBySession,
+            [targetSessionId]: report,
+          },
+          ...(targetSessionId === state.activeSessionId ? { tokenBurden: report } : {}),
+        }));
       },
       onSubagentUsage: (sessionId, usage) => {
         set((state) => ({
@@ -765,6 +770,7 @@ export const useAppStore = create<AppState>((set, get) => {
     unreadCompletedSessionIds: {},
     pendingApprovalsBySession: {},
     pendingQuestionnairesBySession: {},
+    tokenBurdenBySession: {},
     sessionAllowedTools: {},
     queuedMessagesBySession: {},
     diffReviewOpen: false,
@@ -1559,6 +1565,7 @@ export const useAppStore = create<AppState>((set, get) => {
         isStreaming: Boolean(state.runningSessionIds[next.id]),
         pendingApproval: state.pendingApprovalsBySession[next.id] ?? null,
         pendingQuestionnaire: state.pendingQuestionnairesBySession[next.id] ?? null,
+        tokenBurden: undefined,
         mobileTab: "chat",
       }));
       await saveSession(next);
@@ -1576,7 +1583,7 @@ export const useAppStore = create<AppState>((set, get) => {
         }
         return;
       }
-      // 多会话真并行：切走会话时后台会话继续运行，同步更新当前视图的流式/审批/问卷派生状态
+      // 多会话真并行：切走会话时后台会话继续运行，同步更新当前视图的流式/审批/问卷/上下文水位状态
       set((state) => {
         const nextUnread = { ...state.unreadCompletedSessionIds };
         delete nextUnread[id];
@@ -1586,6 +1593,7 @@ export const useAppStore = create<AppState>((set, get) => {
           isStreaming: Boolean(state.runningSessionIds[id]),
           pendingApproval: state.pendingApprovalsBySession[id] ?? null,
           pendingQuestionnaire: state.pendingQuestionnairesBySession[id] ?? null,
+          tokenBurden: state.tokenBurdenBySession[id],
           unreadCompletedSessionIds: nextUnread,
         };
       });
@@ -1614,23 +1622,33 @@ export const useAppStore = create<AppState>((set, get) => {
       if (wsRemaining.length === 0) {
         const fresh = createEmptySession("新对话", activeWsId);
         await saveSession(fresh);
-        set({
-          sessions: [fresh, ...remaining],
-          activeSessionId: fresh.id,
-          isStreaming: false,
-          pendingApproval: null,
-          pendingQuestionnaire: null,
+        set((state) => {
+          const nextBurdenMap = { ...state.tokenBurdenBySession };
+          delete nextBurdenMap[id];
+          return {
+            sessions: [fresh, ...remaining],
+            activeSessionId: fresh.id,
+            isStreaming: false,
+            pendingApproval: null,
+            pendingQuestionnaire: null,
+            tokenBurdenBySession: nextBurdenMap,
+            tokenBurden: undefined,
+          };
         });
       } else {
         set((state) => {
           const nextActiveId =
             state.activeSessionId === id ? wsRemaining[0].id : state.activeSessionId;
+          const nextBurdenMap = { ...state.tokenBurdenBySession };
+          delete nextBurdenMap[id];
           return {
             sessions: remaining,
             activeSessionId: nextActiveId,
             isStreaming: Boolean(state.runningSessionIds[nextActiveId]),
             pendingApproval: state.pendingApprovalsBySession[nextActiveId] ?? null,
             pendingQuestionnaire: state.pendingQuestionnairesBySession[nextActiveId] ?? null,
+            tokenBurdenBySession: nextBurdenMap,
+            tokenBurden: nextBurdenMap[nextActiveId],
           };
         });
       }
@@ -2277,7 +2295,7 @@ export const useAppStore = create<AppState>((set, get) => {
         isStreaming: false,
         pendingApproval: null,
         pendingQuestionnaire: null,
-        tokenBurden: undefined,
+        tokenBurden: state.tokenBurdenBySession[nextSession.id],
         mobileTab: "chat",
       }));
       await saveSession(nextSession);
@@ -2472,7 +2490,7 @@ export const useAppStore = create<AppState>((set, get) => {
       const nextPreview =
         files.find((f) => f.path.endsWith(".xlsx"))?.path ?? files[0]?.path ?? null;
 
-      set({
+      set((state) => ({
         activeWorkspaceId: target.id,
         sessions,
         activeSessionId: matching[0].id,
@@ -2480,9 +2498,9 @@ export const useAppStore = create<AppState>((set, get) => {
         projectInstructionPath: findProjectInstructionFile(files)?.path ?? null,
         activePreviewPath: nextPreview,
         previewOpen: Boolean(nextPreview),
-        tokenBurden: undefined,
+        tokenBurden: state.tokenBurdenBySession[matching[0].id],
         diffReviewOpen: false,
-      });
+      }));
       get().pushToast(`已切换工作区：${target.name}`, "info");
     },
 
@@ -2624,7 +2642,7 @@ export const useAppStore = create<AppState>((set, get) => {
         pendingQuestionnaire: null,
         mobileTab: "chat",
         composerDraft: payload.promptDraft,
-        tokenBurden: undefined,
+        tokenBurden: state.tokenBurdenBySession[next.id],
       }));
       await saveSession(next);
       get().pushToast(`已创建接力新会话「${next.title}」，按 Enter 即可发送继续`, "success");
@@ -2657,6 +2675,7 @@ export const useAppStore = create<AppState>((set, get) => {
         pendingApproval: null,
         pendingQuestionnaire: null,
         tokenBurden: undefined,
+        tokenBurdenBySession: {},
         composerDraft: undefined,
         sessions: [],
         activeSessionId: "",
@@ -2694,6 +2713,7 @@ export const useAppStore = create<AppState>((set, get) => {
         pendingApproval: null,
         pendingQuestionnaire: null,
         tokenBurden: undefined,
+        tokenBurdenBySession: {},
         composerDraft: undefined,
         toasts: [],
         files,

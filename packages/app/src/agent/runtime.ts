@@ -28,7 +28,12 @@ import type {
   ToolCallRecord,
   UiMessage,
 } from "../types";
-import { createDefaultExtensionHost, estimateTokenBurden, type ExtensionRuntimeContext } from "./extensions";
+import {
+  createDefaultExtensionHost,
+  estimateTokenBurden,
+  readMemoryScopes,
+  type ExtensionRuntimeContext,
+} from "./extensions";
 import { evaluateToolPermission, isWriteOrMutatingTool } from "./permission";
 import { loadProjectInstructions } from "./project-instructions";
 import { buildSystemPrompt } from "./system-prompt";
@@ -50,6 +55,8 @@ export interface RunnerCallbacks {
   onSubagentUsage?: (sessionId: string, usage: MessageUsage) => void;
   onRunFinished: (sessionId: string) => void;
 }
+
+const MAX_TOOL_RESULT_CHARS = 24000;
 
 interface AssistantRoundState {
   text: string;
@@ -446,13 +453,37 @@ export class PiAgentRunner {
     const compiledExt = extensionHost.compile(extCtx);
     const tools = [...baseTools, ...compiledExt.tools];
 
+    // 将长期记忆静态拼入系统提示词前缀，避免每轮请求在消息头动态插入 user 消息破坏 Prompt Cache
+    const staticHints = [...compiledExt.promptSnippets];
+    if (options.settings.enabledPlugins?.["pi-gl-mem"] !== false) {
+      const mem = await readMemoryScopes(this.vfs, "both").catch(() => ({
+        globalMemory: "",
+        workspaceMemory: "",
+      }));
+      if (this.activeRunSeq !== runSeq) {
+        return;
+      }
+      const joinedMem = [
+        mem.globalMemory ? `[全局长期记忆]\n${mem.globalMemory}` : "",
+        mem.workspaceMemory ? `[工作区记忆]\n${mem.workspaceMemory}` : "",
+      ]
+        .filter(Boolean)
+        .join("\n\n");
+      if (joinedMem) {
+        const clippedMem =
+          joinedMem.length > 2000 ? `${joinedMem.slice(0, 2000)}\n...(已截断)` : joinedMem;
+        staticHints.push(`[长期记忆 MEMORY] 以下为用户跨会话长期偏好与项目背景，请遵循：\n${clippedMem}`);
+      }
+      extCtx.memoryInjectedInSystemPrompt = true;
+    }
+
     const systemPrompt = buildSystemPrompt({
       brandName: options.config.brandName,
       platformKind: platform.kind,
       files,
       activeSkill: options.activeSkill,
       customSystemPrompt: options.settings.customSystemPrompt,
-      extensionHints: compiledExt.promptSnippets,
+      extensionHints: staticHints,
       permissionMode: effectivePermissionMode,
       projectInstructions,
     });
@@ -503,19 +534,31 @@ export class PiAgentRunner {
         .join("\n\n");
       currentAssistant.thinking = joinedThinking || undefined;
 
-      // 累计多轮工具调用过程中每轮结束时的 Token 消耗，避免最后一轮覆盖总计
+      // 累计多轮工具调用过程中每轮结束时的 Token 消耗，并记录最近一轮真实上下文峰值
       let hasUsage = false;
       let inputTokens = 0;
       let outputTokens = 0;
       let cacheReadTokens = 0;
+      let cacheWriteTokens = 0;
       let totalTokens = 0;
+      let lastPromptTokens = 0;
+      let roundCount = 0;
       for (const round of ordered) {
         if (round.usage) {
           hasUsage = true;
+          roundCount += 1;
           inputTokens += round.usage.inputTokens;
           outputTokens += round.usage.outputTokens;
           cacheReadTokens += round.usage.cacheReadTokens || 0;
+          cacheWriteTokens += round.usage.cacheWriteTokens || 0;
           totalTokens += round.usage.totalTokens;
+          const promptSize =
+            round.usage.inputTokens +
+            (round.usage.cacheReadTokens || 0) +
+            (round.usage.cacheWriteTokens || 0);
+          if (promptSize > 0) {
+            lastPromptTokens = promptSize;
+          }
         }
       }
       if (hasUsage) {
@@ -523,7 +566,10 @@ export class PiAgentRunner {
           inputTokens,
           outputTokens,
           cacheReadTokens,
+          ...(cacheWriteTokens > 0 ? { cacheWriteTokens } : {}),
           totalTokens,
+          ...(lastPromptTokens > 0 ? { lastPromptTokens } : {}),
+          roundCount,
         };
       }
     };
@@ -545,22 +591,27 @@ export class PiAgentRunner {
     const reportBurden = () => {
       if (this.activeRunSeq !== runSeq) return;
       if (options.settings.enabledPlugins?.["pi-token-burden"] === false) return;
+      const liveMessages =
+        this.agent?.state.messages && this.agent.state.messages.length > 0
+          ? this.agent.state.messages
+          : [
+              ...historyMessages,
+              {
+                role: "user" as const,
+                content: options.userMessage.content,
+                timestamp: options.userMessage.createdAt,
+              },
+            ];
       this.callbacks.onTokenBurdenUpdate?.(
         estimateTokenBurden({
           systemPrompt,
           tools,
-          historyMessages: [
-            ...historyMessages,
-            {
-              role: "user",
-              content: options.userMessage.content,
-              timestamp: options.userMessage.createdAt,
-            },
-          ],
+          historyMessages: liveMessages,
           uiMessages: [...options.historyBeforeUser, options.userMessage, currentAssistant],
           contextWindow: piModel.contextWindow,
           modelId: piModel.id,
           perPluginToolTokens: compiledExt.perPluginToolTokens,
+          measuredContextTokens: currentAssistant.usage?.lastPromptTokens,
         })
       );
     };
@@ -587,13 +638,49 @@ export class PiAgentRunner {
         );
       },
       afterToolCall: async (context, signal) => {
-        if (compiledExt.afterHooks.length === 0) return undefined;
-        return await extensionHost.runAfterToolCall(
-          compiledExt.afterHooks,
-          context,
-          extCtx,
-          signal
+        const hookRes =
+          compiledExt.afterHooks.length > 0
+            ? await extensionHost.runAfterToolCall(
+                compiledExt.afterHooks,
+                context,
+                extCtx,
+                signal
+              )
+            : undefined;
+        const baseContent = hookRes?.content ?? context.result.content;
+        const totalTextChars = baseContent.reduce(
+          (sum, blk) =>
+            sum + (blk.type === "text" && typeof blk.text === "string" ? blk.text.length : 0),
+          0
         );
+        if (totalTextChars <= MAX_TOOL_RESULT_CHARS) {
+          return hookRes;
+        }
+        const notice =
+          "\n\n...(单次工具返回内容过长，已按上下文预算截断以节省 Token；如需后续细节请传页码/行号分页读取)";
+        let remaining = Math.max(512, MAX_TOOL_RESULT_CHARS - notice.length);
+        const clippedContent = baseContent
+          .map((blk) => {
+            if (blk.type !== "text" || typeof blk.text !== "string") {
+              return blk;
+            }
+            if (remaining <= 0) {
+              return { ...blk, text: "" };
+            }
+            if (blk.text.length <= remaining) {
+              remaining -= blk.text.length;
+              return blk;
+            }
+            const sliced = blk.text.slice(0, remaining);
+            remaining = 0;
+            return { ...blk, text: `${sliced}${notice}` };
+          })
+          .filter((blk) => blk.type !== "text" || Boolean(blk.text));
+
+        return {
+          ...(hookRes || {}),
+          content: clippedContent,
+        };
       },
       beforeToolCall: async (context, signal) => {
         const { toolCall, args } = context;
@@ -751,12 +838,19 @@ export class PiAgentRunner {
         if (activeRoundIndex < 0) activeRoundIndex = 0;
         const am = event.message as AssistantMessage;
         const parsed = extractTextAndThinking(am.content);
+        const inputAmt = am.usage?.input || 0;
+        const outputAmt = am.usage?.output || 0;
+        const cacheReadAmt = am.usage?.cacheRead || 0;
+        const cacheWriteAmt = am.usage?.cacheWrite || 0;
         const roundUsage: MessageUsage | undefined = am.usage
           ? {
-              inputTokens: am.usage.input || 0,
-              outputTokens: am.usage.output || 0,
-              cacheReadTokens: am.usage.cacheRead || 0,
-              totalTokens: am.usage.totalTokens || 0,
+              inputTokens: inputAmt,
+              outputTokens: outputAmt,
+              cacheReadTokens: cacheReadAmt,
+              cacheWriteTokens: cacheWriteAmt,
+              totalTokens:
+                am.usage.totalTokens ||
+                inputAmt + outputAmt + cacheReadAmt + cacheWriteAmt,
             }
           : undefined;
         roundMap.set(activeRoundIndex, {
@@ -863,6 +957,7 @@ export class PiAgentRunner {
       await this.agent.prompt(`${basePromptText}${attachNote}`, options.images);
       await this.agent.waitForIdle();
       await Promise.allSettled(pendingChangePromises);
+      reportBurden();
     } catch (err) {
       currentAssistant.errorMessage = err instanceof Error ? err.message : String(err);
     } finally {

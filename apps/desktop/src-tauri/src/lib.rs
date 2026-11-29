@@ -4,7 +4,7 @@ use std::collections::HashMap;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::{mpsc, Mutex, RwLock};
+use std::sync::{mpsc, Arc, Mutex, RwLock};
 use std::time::{Duration, Instant, UNIX_EPOCH};
 use tauri::Emitter;
 
@@ -29,22 +29,38 @@ pub struct SessionHttpResponse {
 }
 
 struct SessionHttpState {
+    jar: RwLock<Arc<reqwest::cookie::Jar>>,
     client: RwLock<reqwest::Client>,
 }
 
-fn build_session_client() -> Result<reqwest::Client, String> {
-    reqwest::Client::builder()
-        .cookie_store(true)
+/// 构建绑定共享 CookieJar 的会话 HTTP 客户端；禁用空闲连接池复用，并在需要时强制 HTTP/1.1 避开代理 HTTP/2 半开断连
+fn build_session_client_with_jar(
+    jar: Arc<reqwest::cookie::Jar>,
+    http1_only: bool,
+) -> Result<reqwest::Client, String> {
+    let mut builder = reqwest::Client::builder()
+        .cookie_provider(jar)
         .use_rustls_tls()
-        .timeout(Duration::from_secs(30))
+        .pool_max_idle_per_host(0)
+        .connect_timeout(Duration::from_secs(12))
+        .timeout(Duration::from_secs(30));
+
+    if http1_only {
+        builder = builder.http1_only();
+    }
+
+    builder
         .build()
         .map_err(|e| format!("初始化会话 HTTP 客户端失败: {e}"))
 }
 
 impl SessionHttpState {
     fn new() -> Result<Self, String> {
+        let jar = Arc::new(reqwest::cookie::Jar::default());
+        let client = build_session_client_with_jar(Arc::clone(&jar), false)?;
         Ok(Self {
-            client: RwLock::new(build_session_client()?),
+            jar: RwLock::new(jar),
+            client: RwLock::new(client),
         })
     }
 }
@@ -58,6 +74,42 @@ fn validate_session_request_url(url: &str) -> Result<&str, String> {
     Ok(trimmed)
 }
 
+/// 判断错误信息文本是否属于网络、TLS 握手或 HTTP/2 流瞬时中断
+fn is_transient_error_text(text: &str) -> bool {
+    let lower = text.to_ascii_lowercase();
+    const PATTERNS: [&str; 13] = [
+        "tls",
+        "eof",
+        "connection reset",
+        "broken pipe",
+        "http2",
+        "http/2",
+        "h2",
+        "stream",
+        "closed",
+        "handshake",
+        "timed out",
+        "timeout",
+        "connection refused",
+    ];
+    PATTERNS.iter().any(|p| lower.contains(p))
+}
+
+/// 判断 reqwest 错误是否属于适合短暂退避重试的传输层瞬断
+fn is_transient_reqwest_error(err: &reqwest::Error) -> bool {
+    if err.is_connect() || err.is_timeout() || err.is_body() || err.is_request() {
+        return true;
+    }
+    is_transient_error_text(&err.to_string())
+}
+
+async fn sleep_nonblocking_ms(ms: u64) {
+    let _ = tauri::async_runtime::spawn_blocking(move || {
+        std::thread::sleep(Duration::from_millis(ms));
+    })
+    .await;
+}
+
 #[tauri::command]
 async fn newapi_session_request(
     state: tauri::State<'_, SessionHttpState>,
@@ -66,14 +118,18 @@ async fn newapi_session_request(
     headers: Option<HashMap<String, String>>,
     body: Option<String>,
 ) -> Result<SessionHttpResponse, String> {
-    let validated_url = validate_session_request_url(&url)?;
+    let validated_url = validate_session_request_url(&url)?.to_string();
 
-    let client = {
-        let guard = state
+    let (base_client, shared_jar) = {
+        let client_guard = state
             .client
             .read()
             .map_err(|_| "读取会话 HTTP 客户端失败".to_string())?;
-        guard.clone()
+        let jar_guard = state
+            .jar
+            .read()
+            .map_err(|_| "读取会话 CookieJar 失败".to_string())?;
+        (client_guard.clone(), Arc::clone(&jar_guard))
     };
 
     let method_str = method
@@ -85,10 +141,8 @@ async fn newapi_session_request(
     let parsed_method = reqwest::Method::from_bytes(method_str.as_bytes())
         .map_err(|e| format!("无效 HTTP 方法 {method_str}: {e}"))?;
 
-    let mut req = client.request(parsed_method.clone(), validated_url);
-
+    let mut header_map = reqwest::header::HeaderMap::new();
     if let Some(hdrs) = headers {
-        let mut header_map = reqwest::header::HeaderMap::new();
         for (k, v) in hdrs {
             let name = reqwest::header::HeaderName::from_bytes(k.trim().as_bytes())
                 .map_err(|e| format!("无效请求头名称 {k}: {e}"))?;
@@ -96,79 +150,112 @@ async fn newapi_session_request(
                 .map_err(|e| format!("无效请求头值 {k}: {e}"))?;
             header_map.insert(name, val);
         }
-        req = req.headers(header_map);
     }
 
-    if let Some(raw_body) = body {
-        if !raw_body.is_empty() || parsed_method != reqwest::Method::GET {
-            req = req.body(raw_body);
+    let retry_body = body.filter(|raw| !raw.is_empty() || parsed_method != reqwest::Method::GET);
+    let backoff_ms = [400u64, 900u64];
+    let mut last_err = String::new();
+
+    for attempt in 0..3 {
+        if attempt > 0 {
+            sleep_nonblocking_ms(backoff_ms[attempt - 1]).await;
+        }
+
+        // 首次使用常规客户端；遇到传输/TLS 瞬断或 502/503/504 时切换 HTTP/1.1 干净连接重试
+        let client = if attempt == 0 {
+            base_client.clone()
+        } else {
+            build_session_client_with_jar(Arc::clone(&shared_jar), true)?
+        };
+
+        let mut req = client.request(parsed_method.clone(), &validated_url);
+        if !header_map.is_empty() {
+            req = req.headers(header_map.clone());
+        }
+        if let Some(ref raw_body) = retry_body {
+            req = req.body(raw_body.clone());
+        }
+
+        match req.send().await {
+            Ok(res) => {
+                let status = res.status().as_u16();
+                let ok = res.status().is_success();
+                if attempt < 2
+                    && parsed_method == reqwest::Method::GET
+                    && matches!(status, 502..=504)
+                {
+                    last_err = format!("服务端返回瞬时网关状态 HTTP {status}");
+                    continue;
+                }
+                match res.text().await {
+                    Ok(text) => return Ok(SessionHttpResponse { status, ok, text }),
+                    Err(e) => {
+                        let transient = is_transient_reqwest_error(&e);
+                        last_err = format!("读取会话响应失败: {e}");
+                        if transient && attempt < 2 && parsed_method == reqwest::Method::GET {
+                            continue;
+                        }
+                        return Err(last_err);
+                    }
+                }
+            }
+            Err(e) => {
+                let transient = is_transient_reqwest_error(&e);
+                last_err = format!("会话请求失败: {e}");
+                if transient && attempt < 2 {
+                    continue;
+                }
+                return Err(last_err);
+            }
         }
     }
 
-    let res = req
-        .send()
-        .await
-        .map_err(|e| format!("会话请求失败: {e}"))?;
-    let status = res.status().as_u16();
-    let ok = res.status().is_success();
-    let text = res
-        .text()
-        .await
-        .map_err(|e| format!("读取会话响应失败: {e}"))?;
-
-    Ok(SessionHttpResponse { status, ok, text })
+    Err(last_err)
 }
 
 #[tauri::command]
 fn newapi_clear_cookies(state: tauri::State<'_, SessionHttpState>) -> Result<(), String> {
-    let fresh = build_session_client()?;
-    let mut guard = state
+    let fresh_jar = Arc::new(reqwest::cookie::Jar::default());
+    let fresh_client = build_session_client_with_jar(Arc::clone(&fresh_jar), false)?;
+    let mut jar_guard = state
+        .jar
+        .write()
+        .map_err(|_| "重置会话 CookieJar 锁失败".to_string())?;
+    let mut client_guard = state
         .client
         .write()
         .map_err(|_| "重置会话 Cookie 锁失败".to_string())?;
-    *guard = fresh;
+    *jar_guard = fresh_jar;
+    *client_guard = fresh_client;
     Ok(())
 }
 
 const MAX_WEB_FETCH_BYTES: usize = 1536 * 1024;
 
-/// 无 Cookie 原生抓取公开网页（仅限 HTTP/HTTPS，限流重定向 5 次，体积上限 1.5MB）
-#[tauri::command]
-async fn fetch_web_url(
-    url: String,
-    timeout_secs: Option<u64>,
-) -> Result<SessionHttpResponse, String> {
-    let validated_url = validate_session_request_url(&url)?.to_string();
-    let secs = timeout_secs.unwrap_or(15).clamp(1, 30);
-
-    let client = reqwest::Client::builder()
+fn build_web_fetch_client(secs: u64, http1_only: bool) -> Result<reqwest::Client, String> {
+    let mut builder = reqwest::Client::builder()
         .use_rustls_tls()
+        .pool_max_idle_per_host(0)
+        .connect_timeout(Duration::from_secs(10))
         .redirect(reqwest::redirect::Policy::limited(5))
         .timeout(Duration::from_secs(secs))
-        .user_agent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36")
+        .user_agent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36");
+
+    if http1_only {
+        builder = builder.http1_only();
+    }
+
+    builder
         .build()
-        .map_err(|e| format!("初始化网页抓取客户端失败: {e}"))?;
+        .map_err(|e| format!("初始化网页抓取客户端失败: {e}"))
+}
 
-    let mut res = client
-        .get(&validated_url)
-        .header(
-            "Accept",
-            "text/html,application/xhtml+xml,application/xml;q=0.9,application/json;q=0.8,*/*;q=0.5",
-        )
-        .header("Accept-Language", "zh-CN,zh;q=0.9,en;q=0.8")
-        .send()
-        .await
-        .map_err(|e| format!("抓取网页失败: {e}"))?;
-
+async fn read_limited_web_response(mut res: reqwest::Response) -> Result<SessionHttpResponse, reqwest::Error> {
     let status = res.status().as_u16();
     let ok = res.status().is_success();
 
     let mut buf: Vec<u8> = Vec::new();
-    while let Some(chunk) = res
-        .chunk()
-        .await
-        .map_err(|e| format!("读取网页内容流失败: {e}"))?
-    {
+    while let Some(chunk) = res.chunk().await? {
         if buf.len() >= MAX_WEB_FETCH_BYTES {
             break;
         }
@@ -182,6 +269,55 @@ async fn fetch_web_url(
 
     let text = String::from_utf8_lossy(&buf).into_owned();
     Ok(SessionHttpResponse { status, ok, text })
+}
+
+/// 无 Cookie 原生抓取公开网页（仅限 HTTP/HTTPS，限流重定向 5 次，体积上限 1.5MB，含瞬断 HTTP/1.1 重试）
+#[tauri::command]
+async fn fetch_web_url(
+    url: String,
+    timeout_secs: Option<u64>,
+) -> Result<SessionHttpResponse, String> {
+    let validated_url = validate_session_request_url(&url)?.to_string();
+    let secs = timeout_secs.unwrap_or(15).clamp(1, 30);
+
+    let mut last_err = String::new();
+    for attempt in 0..2 {
+        if attempt > 0 {
+            sleep_nonblocking_ms(400).await;
+        }
+        let client = build_web_fetch_client(secs, attempt > 0)?;
+        let req = client
+            .get(&validated_url)
+            .header(
+                "Accept",
+                "text/html,application/xhtml+xml,application/xml;q=0.9,application/json;q=0.8,*/*;q=0.5",
+            )
+            .header("Accept-Language", "zh-CN,zh;q=0.9,en;q=0.8");
+
+        match req.send().await {
+            Ok(res) => match read_limited_web_response(res).await {
+                Ok(parsed) => return Ok(parsed),
+                Err(e) => {
+                    let transient = is_transient_reqwest_error(&e);
+                    last_err = format!("读取网页内容流失败: {e}");
+                    if transient && attempt == 0 {
+                        continue;
+                    }
+                    return Err(last_err);
+                }
+            },
+            Err(e) => {
+                let transient = is_transient_reqwest_error(&e);
+                last_err = format!("抓取网页失败: {e}");
+                if transient && attempt == 0 {
+                    continue;
+                }
+                return Err(last_err);
+            }
+        }
+    }
+
+    Err(last_err)
 }
 
 struct TempFileGuard(PathBuf);
@@ -846,5 +982,20 @@ mod tests {
         assert!(resolve_safe_workspace_path("C:/work", "D:/other.txt").is_err());
         assert!(resolve_safe_workspace_path("C:/work", "CON.txt").is_err());
         assert!(resolve_safe_workspace_path("C:/work", "bad./file.txt").is_err());
+    }
+
+    #[test]
+    fn transient_network_errors_and_clients_behave_as_expected() {
+        assert!(is_transient_error_text("TLS handshake eof"));
+        assert!(is_transient_error_text("Upstream HTTP/2 stream failed"));
+        assert!(is_transient_error_text("connection reset by peer"));
+        assert!(!is_transient_error_text("HTTP 401 unauthorized invalid password"));
+        assert!(!is_transient_error_text("HTTP 403 forbidden"));
+
+        let jar = Arc::new(reqwest::cookie::Jar::default());
+        assert!(build_session_client_with_jar(Arc::clone(&jar), false).is_ok());
+        assert!(build_session_client_with_jar(jar, true).is_ok());
+        assert!(build_web_fetch_client(15, false).is_ok());
+        assert!(build_web_fetch_client(15, true).is_ok());
     }
 }

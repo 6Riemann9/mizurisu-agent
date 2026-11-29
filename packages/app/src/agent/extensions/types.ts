@@ -36,6 +36,8 @@ export interface ExtensionRuntimeContext {
   cancelApproval?: (id: string) => void;
   onHandoff?: (payload: HandoffPayload) => void | Promise<void>;
   onSubagentUsage?: (usage: MessageUsage) => void;
+  /** 是否已在系统提示词静态前缀中注入长期记忆（若为 true 则跳过动态上下文注入，保护 Prompt Cache） */
+  memoryInjectedInSystemPrompt?: boolean;
 }
 
 export type BeforeToolCallHook = (
