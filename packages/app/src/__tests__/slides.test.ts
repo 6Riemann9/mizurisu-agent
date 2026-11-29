@@ -59,6 +59,15 @@ describe("HTML-First 幻灯片引擎与工具闭环", () => {
       expect(css).toContain("height: 720px;");
       expect(css).toContain("font-size: 64px;");
       expect(css).toContain("tabular-nums");
+      expect(css).toContain("--slide-font-serif");
+      expect(css).toContain(".cover-editorial");
+      expect(css).toContain(".statement-stage");
+      expect(css).toContain(".metric-strip");
+      expect(css).toContain(".chart-split");
+      expect(css).toContain(".editorial-matrix");
+      expect(css).toContain(".horizon-timeline");
+      expect(css).toContain(".slide-inverse");
+      expect(css).toContain(".svg-accent");
 
       // 严禁全局选择器污染宿主 UI
       expect(css).not.toMatch(/(^|\n)\s*(html|body|\*|h1|h2|p|table)\s*\{/m);
@@ -81,11 +90,14 @@ describe("HTML-First 幻灯片引擎与工具闭环", () => {
       slides: [
         {
           title: '封面 <Beta> & "2026"',
+          archetype: "cover-editorial",
           notes: "第一行备注\n第二行 \"重点\" & 提示",
           html: '<div class="cover-stage"><h1 class="slide-h1">开场标题</h1><section class="nested">嵌套块</section></div>',
         },
         {
           title: "第二页 KPI",
+          archetype: "metric-strip",
+          inverse: true,
           notes: "强调 +31% 增速",
           html: '<div class="kpi-grid"><div class="kpi-card"><div class="kpi-num">99.9%</div></div></div>',
         },
@@ -98,6 +110,8 @@ describe("HTML-First 幻灯片引擎与工具闭环", () => {
     expect(html).toContain("<style data-mizurisu-theme>");
     expect(html).toContain("<style data-mizurisu-custom>");
     expect(html).toContain('data-slide-index="1"');
+    expect(html).toContain('data-archetype="cover-editorial"');
+    expect(html).toContain("slide slide-inverse");
     expect(html).toContain("width: 1280px; height: 720px; position: relative; overflow: hidden;");
 
     const parsedDom = parseSlidesHtmlDocument(html);
@@ -106,10 +120,14 @@ describe("HTML-First 幻灯片引擎与工具闭环", () => {
     expect(parsedDom.customCss).toContain(".custom-tag");
     expect(parsedDom.slides).toHaveLength(2);
     expect(parsedDom.slides[0].title).toBe('封面 <Beta> & "2026"');
+    expect(parsedDom.slides[0].archetype).toBe("cover-editorial");
+    expect(parsedDom.slides[0].inverse).toBeUndefined();
     expect(parsedDom.slides[0].notes).toBe('第一行备注\n第二行 "重点" & 提示');
     expect(parsedDom.slides[0].html).toContain('<section class="nested">嵌套块</section>');
+    expect(parsedDom.slides[1].archetype).toBe("metric-strip");
+    expect(parsedDom.slides[1].inverse).toBe(true);
 
-    // 显式验证无 DOMParser 时的正则平衡标签兜底解析
+    // 显式验证无 DOMParser 时的正则平衡标签兜底解析与原型/反色字段完全对齐
     const parsedRegex = parseSlidesHtmlWithRegex(html);
     expect(parsedRegex).toEqual(parsedDom);
 
@@ -118,17 +136,23 @@ describe("HTML-First 幻灯片引擎与工具闭环", () => {
     const parsedSwitched = parseSlidesHtmlDocument(switched);
     expect(parsedSwitched.theme).toBe("consulting-exec");
     expect(parsedSwitched.slides).toHaveLength(2);
+    expect(parsedSwitched.slides[0].archetype).toBe("cover-editorial");
+    expect(parsedSwitched.slides[1].inverse).toBe(true);
     expect(switched).toContain('data-theme="consulting-exec"');
     expect(switched).toContain("#1d4ed8");
 
     // 单页局部更新
     const updated = updateSlideInHtmlDocument(switched, 2, {
       title: "第二页 KPI（已校准）",
+      archetype: "closing-minimal",
+      inverse: false,
       html: '<div class="kpi-grid"><div class="kpi-card"><div class="kpi-num">100%</div></div></div>',
     });
     const parsedUpdated = parseSlidesHtmlDocument(updated);
     expect(parsedUpdated.slides[0].title).toBe('封面 <Beta> & "2026"');
     expect(parsedUpdated.slides[1].title).toBe("第二页 KPI（已校准）");
+    expect(parsedUpdated.slides[1].archetype).toBe("closing-minimal");
+    expect(parsedUpdated.slides[1].inverse).toBeUndefined();
     expect(parsedUpdated.slides[1].notes).toBe("强调 +31% 增速");
     expect(parsedUpdated.slides[1].html).toContain("100%");
 
@@ -198,28 +222,73 @@ describe("HTML-First 幻灯片引擎与工具闭环", () => {
     expect(overflowReport.issues[1].message).toContain("60px");
   });
 
-  it("createStarterDemoSlidesHtml 生成 4 页标杆演示并通过 0 违规体检", () => {
+  it("createStarterDemoSlidesHtml 生成 6 页高定 swiss-editorial 标杆演示并通过 0 问题体检", () => {
     const demoHtml = createStarterDemoSlidesHtml();
     const deck = parseSlidesHtmlDocument(demoHtml);
 
-    expect(deck.theme).toBe("linear-dark");
-    expect(deck.slides).toHaveLength(4);
-    expect(deck.slides[0].html).toContain("cover-stage");
-    expect(deck.slides[1].html).toContain("kpi-num");
-    expect(deck.slides[2].html).toContain("bento-grid");
+    expect(deck.theme).toBe("swiss-editorial");
+    expect(deck.slides).toHaveLength(6);
+    expect(deck.slides.map((s) => s.archetype)).toEqual([
+      "cover-editorial",
+      "statement-hero",
+      "metric-strip",
+      "chart-spotlight",
+      "editorial-split",
+      "closing-minimal",
+    ]);
+    expect(deck.slides[0].html).toContain("cover-editorial");
+    expect(deck.slides[2].html).toContain("metric-strip");
     expect(deck.slides[3].html).toContain("<svg");
     expect(deck.slides[3].html).toContain("385");
+    expect(deck.slides[5].inverse).toBe(true);
 
     const report = validateSlidesHtml(demoHtml);
     expect(report.ok).toBe(true);
-    expect(report.slideCount).toBe(4);
+    expect(report.slideCount).toBe(6);
     expect(report.issues).toEqual([]);
   });
 
-  it("exportHtmlSlidesToPptxBytes 挂载无 transform 离屏节点、调用 dom-to-pptx 并在 finally 清理", async () => {
+  it("validateSlidesHtml 精准预警连续重复版式、卡片过度堆砌与文本超载但不阻塞 ok", () => {
+    const denseText = "高级视觉排版必须具备充足留白与清晰层次，".repeat(14);
+    const slopHtml = buildSlidesHtmlDocument({
+      title: "审美预警测试",
+      theme: "swiss-editorial",
+      slides: [
+        {
+          title: "第一页卡片堆砌",
+          archetype: "editorial-split",
+          html: `
+            <div class="bento-grid">
+              <div class="bento-card">1</div>
+              <div class="bento-card">2</div>
+              <div class="bento-card">3</div>
+              <div class="bento-card">4</div>
+              <div class="bento-card">5</div>
+            </div>
+          `,
+        },
+        {
+          title: "第二页同版式且超长字数",
+          archetype: "editorial-split",
+          html: `<p>${denseText}</p>`,
+        },
+      ],
+    });
+
+    const report = validateSlidesHtml(slopHtml);
+    expect(report.ok).toBe(true);
+    const codes = report.issues.map((i) => `${i.slideIndex}:${i.severity}:${i.code}`);
+    expect(codes).toContain("1:warning:SLIDE_CARD_OVERUSE");
+    expect(codes).toContain("2:warning:SLIDE_CONSECUTIVE_ARCHETYPE");
+    expect(codes).toContain("2:warning:SLIDE_TEXT_OVERLOAD");
+  });
+
+  it("exportHtmlSlidesToPptxBytes 挂载无 transform 离屏节点、固化 SVG 配色并清理", async () => {
     const demoHtml = createStarterDemoSlidesHtml();
     let capturedHostTransform = "";
     let capturedSlideCount = 0;
+    let capturedSvgFill = "";
+    let capturedHollowFill = "";
 
     exportToPptxMock.mockImplementationOnce(async (slideEls: HTMLElement[]) => {
       capturedSlideCount = slideEls.length;
@@ -228,12 +297,19 @@ describe("HTML-First 幻灯片引擎与工具闭环", () => {
       expect(host?.style.visibility).toBe("visible");
       expect(host?.style.opacity).toBe("1");
       capturedHostTransform = host?.style.transform || "";
+      const accentBar = slideEls[3]?.querySelector("svg rect.svg-accent");
+      capturedSvgFill = accentBar?.getAttribute("fill") || "";
+      const hollowRect = slideEls[0]?.querySelector('svg rect[fill="none"]');
+      capturedHollowFill = hollowRect?.getAttribute("fill") || "";
       return new Blob([new Uint8Array([1, 2, 3, 4])]);
     });
 
     const bytes = await exportHtmlSlidesToPptxBytes(demoHtml, "q2.pptx");
-    expect(capturedSlideCount).toBe(4);
+    expect(capturedSlideCount).toBe(6);
     expect(capturedHostTransform).toBe("");
+    expect(capturedSvgFill).not.toBe("");
+    expect(capturedSvgFill).not.toBe("none");
+    expect(capturedHollowFill).toBe("none");
     expect(exportToPptxMock).toHaveBeenCalledWith(
       expect.any(Array),
       expect.objectContaining({
@@ -296,11 +372,14 @@ describe("HTML-First 幻灯片引擎与工具闭环", () => {
       slides: [
         {
           title: "封面",
+          archetype: "cover-editorial",
           notes: "开场页备注",
-          html: '<div class="cover-stage"><h1 class="slide-h1">Q2 经营复盘</h1></div>',
+          html: '<div class="cover-editorial"><h1 class="slide-h1">Q2 经营复盘</h1></div>',
         },
         {
           title: "问题页",
+          archetype: "metric-strip",
+          inverse: true,
           html: '<div style="backdrop-filter: blur(8px);">违规毛玻璃</div>',
         },
       ],
@@ -333,6 +412,9 @@ describe("HTML-First 幻灯片引擎与工具闭环", () => {
     const parsedRead = JSON.parse((readRes.content[0] as { text: string }).text);
     expect(parsedRead.theme).toBe("apple-keynote");
     expect(parsedRead.slideCount).toBe(2);
+    expect(parsedRead.slides[0].archetype).toBe("cover-editorial");
+    expect(parsedRead.slides[1].archetype).toBe("metric-strip");
+    expect(parsedRead.slides[1].inverse).toBe(true);
     expect(parsedRead.slides[1].notes).toBe("补全第 2 页演讲者备注");
     expect(parsedRead.validation.ok).toBe(true);
 
@@ -352,13 +434,16 @@ describe("HTML-First 幻灯片引擎与工具闭环", () => {
     expect((exportRes.details as { pptxPath?: string }).pptxPath).toBe("auto_export.pptx");
   });
 
-  it("Skill 与 System Prompt 已升级引导优先使用 slides_create 与防溢出规范", () => {
+  it("Skill 与 System Prompt 已升级引导高定无框视觉与防溢出规范", () => {
     const pptSkill = BUILTIN_SKILLS.find((s) => s.id === "skill-ppt-deck");
     expect(pptSkill).toBeDefined();
     expect(pptSkill?.systemHint).toContain("slides_create");
     expect(pptSkill?.systemHint).toContain("slides_update_slide");
     expect(pptSkill?.systemHint).toContain("backdrop-filter");
     expect(pptSkill?.systemHint).toContain("60 字");
+    expect(pptSkill?.systemHint).toContain("swiss-editorial");
+    expect(pptSkill?.systemHint).toContain("cover-editorial");
+    expect(pptSkill?.systemHint).toContain("metric-strip");
 
     const prompt = buildSystemPrompt({
       brandName: "Mizurisu Agent",
@@ -370,5 +455,7 @@ describe("HTML-First 幻灯片引擎与工具闭环", () => {
     expect(prompt).toContain("slides_update_slide");
     expect(prompt).toContain("slides_read");
     expect(prompt).toContain("1280×720");
+    expect(prompt).toContain("swiss-editorial");
+    expect(prompt).toContain("closing-minimal");
   });
 });

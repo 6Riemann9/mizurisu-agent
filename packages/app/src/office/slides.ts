@@ -11,6 +11,16 @@ export type SlideThemeId =
   | "swiss-editorial"
   | "warm-founder";
 
+export type SlideArchetypeId =
+  | "cover-editorial"
+  | "statement-hero"
+  | "metric-strip"
+  | "chart-spotlight"
+  | "editorial-split"
+  | "architecture-diagram"
+  | "timeline-horizon"
+  | "closing-minimal";
+
 export interface SlideThemeMeta {
   id: SlideThemeId;
   name: string;
@@ -24,41 +34,41 @@ export const SLIDE_THEMES: SlideThemeMeta[] = [
   {
     id: "linear-dark",
     name: "Linear 深空",
-    subtitle: "极暗石墨画布 · 靛蓝微光质感",
-    bgHex: "#0B0C10",
-    accentHex: "#5E6AD2",
+    subtitle: "纯石墨画布 · 极细发丝线与克制靛蓝",
+    bgHex: "#0B0C0E",
+    accentHex: "#6E7BF2",
     isDark: true,
   },
   {
     id: "apple-keynote",
     name: "Keynote 极夜",
-    subtitle: "纯黑舞台 · 苹果式大留白与净白字",
-    bgHex: "#050507",
-    accentHex: "#2997FF",
+    subtitle: "冷石墨剧场 · 象牙衬线与哑光香槟金",
+    bgHex: "#0E0F11",
+    accentHex: "#D9A45B",
     isDark: true,
   },
   {
     id: "consulting-exec",
     name: "麦肯锡战略",
-    subtitle: "象牙白纸面 · 深海蓝专业决策风格",
-    bgHex: "#F8FAFC",
+    subtitle: "暖象牙纸面 · 深海墨蓝决策风格",
+    bgHex: "#F8F7F4",
     accentHex: "#1D4ED8",
     isDark: false,
   },
   {
     id: "swiss-editorial",
-    name: "瑞士刊物",
-    subtitle: "暖白版面 · 黑墨排印与朱红焦点",
-    bgHex: "#FAF9F6",
-    accentHex: "#D9381E",
+    name: "瑞士暖纸",
+    subtitle: "暖象牙纸面 · 衬线炭墨与国际朱红",
+    bgHex: "#F6F3EC",
+    accentHex: "#C43D28",
     isDark: false,
   },
   {
     id: "warm-founder",
     name: "暖金创投",
-    subtitle: "深咖暮色 · 琥珀金与叙事张力",
-    bgHex: "#14110F",
-    accentHex: "#E59A3E",
+    subtitle: "深胡桃画布 · 宣纸白字与哑光琥珀",
+    bgHex: "#141210",
+    accentHex: "#D99442",
     isDark: true,
   },
 ];
@@ -66,6 +76,8 @@ export const SLIDE_THEMES: SlideThemeMeta[] = [
 export interface SlidePageSpec {
   title: string;
   notes?: string;
+  archetype?: SlideArchetypeId | string;
+  inverse?: boolean;
   html: string;
 }
 
@@ -97,6 +109,8 @@ interface ThemePaletteTokens {
   accentSurface: string;
   border: string;
   borderStrong: string;
+  rule: string;
+  ruleStrong: string;
   textPrimary: string;
   textSecondary: string;
   textMuted: string;
@@ -104,6 +118,12 @@ interface ThemePaletteTokens {
   accentSecondary: string;
   accentSoft: string;
   accentText: string;
+  barMuted: string;
+  inverseBg: string;
+  inverseInk: string;
+  inverseMuted: string;
+  inverseRule: string;
+  inverseAccent: string;
   success: string;
   successSoft: string;
   warning: string;
@@ -116,124 +136,164 @@ interface ThemePaletteTokens {
 
 const THEME_PALETTES: Record<SlideThemeId, ThemePaletteTokens> = {
   "linear-dark": {
-    slideBg: "linear-gradient(155deg, #0b0c10 0%, #12151f 100%)",
-    slideBgSolid: "#0b0c10",
-    surface: "#14161e",
-    surfaceElevated: "#1a1d28",
-    accentSurface: "linear-gradient(135deg, #171a2b 0%, #1d2238 100%)",
-    border: "rgba(255, 255, 255, 0.09)",
-    borderStrong: "rgba(255, 255, 255, 0.16)",
-    textPrimary: "#f7f8f8",
-    textSecondary: "#a2a9b8",
-    textMuted: "#6c7383",
-    accent: "#5e6ad2",
-    accentSecondary: "#38bdf8",
-    accentSoft: "rgba(94, 106, 210, 0.16)",
-    accentText: "#9aa5ff",
-    success: "#34d399",
+    slideBg: "none",
+    slideBgSolid: "#0B0C0E",
+    surface: "#14161A",
+    surfaceElevated: "#1C1F26",
+    accentSurface: "#171A27",
+    border: "rgba(242, 243, 245, 0.12)",
+    borderStrong: "rgba(242, 243, 245, 0.68)",
+    rule: "rgba(242, 243, 245, 0.12)",
+    ruleStrong: "rgba(242, 243, 245, 0.68)",
+    textPrimary: "#F2F3F5",
+    textSecondary: "#9AA0AD",
+    textMuted: "#686E7C",
+    accent: "#6E7BF2",
+    accentSecondary: "#38BDF8",
+    accentSoft: "rgba(110, 123, 242, 0.15)",
+    accentText: "#8E99FF",
+    barMuted: "#282C36",
+    inverseBg: "#F3F4F6",
+    inverseInk: "#0B0C0E",
+    inverseMuted: "#525866",
+    inverseRule: "rgba(11, 12, 14, 0.16)",
+    inverseAccent: "#4F5BD5",
+    success: "#34D399",
     successSoft: "rgba(52, 211, 153, 0.14)",
-    warning: "#fbbf24",
+    warning: "#FBBF24",
     warningSoft: "rgba(251, 191, 36, 0.14)",
-    tableHeaderBg: "#1b1f2e",
-    tableHeaderText: "#f7f8f8",
-    tableStripeBg: "rgba(255, 255, 255, 0.025)",
-    shadowCard: "0 10px 28px rgba(0, 0, 0, 0.28)",
+    tableHeaderBg: "#181B22",
+    tableHeaderText: "#F2F3F5",
+    tableStripeBg: "rgba(255, 255, 255, 0.02)",
+    shadowCard: "none",
   },
   "apple-keynote": {
-    slideBg: "linear-gradient(180deg, #050507 0%, #0f1117 100%)",
-    slideBgSolid: "#050507",
-    surface: "#14151a",
-    surfaceElevated: "#1c1e26",
-    accentSurface: "linear-gradient(135deg, #101926 0%, #162338 100%)",
-    border: "rgba(255, 255, 255, 0.1)",
-    borderStrong: "rgba(255, 255, 255, 0.18)",
-    textPrimary: "#f5f5f7",
-    textSecondary: "#a1a1a6",
-    textMuted: "#6e6e73",
-    accent: "#2997ff",
-    accentSecondary: "#64d2ff",
-    accentSoft: "rgba(41, 151, 255, 0.16)",
-    accentText: "#64b5ff",
-    success: "#30d158",
+    slideBg: "none",
+    slideBgSolid: "#0E0F11",
+    surface: "#17181C",
+    surfaceElevated: "#1F2127",
+    accentSurface: "#1C1914",
+    border: "rgba(242, 239, 233, 0.13)",
+    borderStrong: "rgba(242, 239, 233, 0.72)",
+    rule: "rgba(242, 239, 233, 0.13)",
+    ruleStrong: "rgba(242, 239, 233, 0.72)",
+    textPrimary: "#F2EFE9",
+    textSecondary: "#9D9A93",
+    textMuted: "#6E6B64",
+    accent: "#D9A45B",
+    accentSecondary: "#F2EFE9",
+    accentSoft: "rgba(217, 164, 91, 0.14)",
+    accentText: "#D9A45B",
+    barMuted: "#2B2D33",
+    inverseBg: "#F3EFE7",
+    inverseInk: "#161513",
+    inverseMuted: "#5F5B53",
+    inverseRule: "rgba(22, 21, 19, 0.16)",
+    inverseAccent: "#B83A26",
+    success: "#30D158",
     successSoft: "rgba(48, 209, 88, 0.14)",
-    warning: "#ffd60a",
+    warning: "#FFD60A",
     warningSoft: "rgba(255, 214, 10, 0.14)",
-    tableHeaderBg: "#1a1c24",
-    tableHeaderText: "#f5f5f7",
-    tableStripeBg: "rgba(255, 255, 255, 0.03)",
-    shadowCard: "0 12px 32px rgba(0, 0, 0, 0.36)",
+    tableHeaderBg: "#1A1B20",
+    tableHeaderText: "#F2EFE9",
+    tableStripeBg: "rgba(242, 239, 233, 0.025)",
+    shadowCard: "none",
   },
   "consulting-exec": {
-    slideBg: "linear-gradient(180deg, #ffffff 0%, #f3f6fb 100%)",
-    slideBgSolid: "#f8fafc",
-    surface: "#ffffff",
-    surfaceElevated: "#eef2f9",
-    accentSurface: "linear-gradient(135deg, #eff6ff 0%, #e0ecff 100%)",
-    border: "rgba(15, 23, 42, 0.1)",
-    borderStrong: "rgba(15, 23, 42, 0.18)",
-    textPrimary: "#0f172a",
-    textSecondary: "#475569",
-    textMuted: "#64748b",
+    slideBg: "none",
+    slideBgSolid: "#F8F7F4",
+    surface: "#EFEDE7",
+    surfaceElevated: "#E5E8F0",
+    accentSurface: "#EDF1FA",
+    border: "rgba(17, 24, 39, 0.12)",
+    borderStrong: "rgba(17, 24, 39, 0.75)",
+    rule: "rgba(17, 24, 39, 0.12)",
+    ruleStrong: "rgba(17, 24, 39, 0.75)",
+    textPrimary: "#111827",
+    textSecondary: "#4B5563",
+    textMuted: "#768194",
     accent: "#1d4ed8",
-    accentSecondary: "#0284c7",
-    accentSoft: "rgba(29, 78, 216, 0.1)",
+    accentSecondary: "#0284C7",
+    accentSoft: "rgba(29, 78, 216, 0.09)",
     accentText: "#1d4ed8",
+    barMuted: "#CFD5E0",
+    inverseBg: "#0F172A",
+    inverseInk: "#F8FAFC",
+    inverseMuted: "#94A3B8",
+    inverseRule: "rgba(248, 250, 252, 0.18)",
+    inverseAccent: "#60A5FA",
     success: "#059669",
     successSoft: "rgba(5, 150, 105, 0.1)",
-    warning: "#d97706",
+    warning: "#D97706",
     warningSoft: "rgba(217, 119, 6, 0.12)",
-    tableHeaderBg: "#0f172a",
-    tableHeaderText: "#ffffff",
-    tableStripeBg: "#f8fafc",
-    shadowCard: "0 6px 20px rgba(15, 23, 42, 0.06)",
+    tableHeaderBg: "#111827",
+    tableHeaderText: "#F8F7F4",
+    tableStripeBg: "rgba(17, 24, 39, 0.02)",
+    shadowCard: "none",
   },
   "swiss-editorial": {
-    slideBg: "linear-gradient(180deg, #faf9f6 0%, #f3f0e8 100%)",
-    slideBgSolid: "#faf9f6",
-    surface: "#ffffff",
-    surfaceElevated: "#f1ede4",
-    accentSurface: "linear-gradient(135deg, #fff5f3 0%, #fde8e3 100%)",
-    border: "rgba(20, 20, 19, 0.12)",
-    borderStrong: "rgba(20, 20, 19, 0.24)",
-    textPrimary: "#141413",
-    textSecondary: "#4b4a46",
-    textMuted: "#78766f",
-    accent: "#d9381e",
-    accentSecondary: "#141413",
-    accentSoft: "rgba(217, 56, 30, 0.1)",
-    accentText: "#c22e16",
-    success: "#15803d",
+    slideBg: "none",
+    slideBgSolid: "#F6F3EC",
+    surface: "#ECE7DC",
+    surfaceElevated: "#E5DFD2",
+    accentSurface: "#F3EAE4",
+    border: "rgba(22, 21, 19, 0.14)",
+    borderStrong: "rgba(22, 21, 19, 0.78)",
+    rule: "rgba(22, 21, 19, 0.14)",
+    ruleStrong: "rgba(22, 21, 19, 0.78)",
+    textPrimary: "#161513",
+    textSecondary: "#5F5B53",
+    textMuted: "#8C867B",
+    accent: "#C43D28",
+    accentSecondary: "#161513",
+    accentSoft: "rgba(196, 61, 40, 0.1)",
+    accentText: "#C43D28",
+    barMuted: "#D6D0C4",
+    inverseBg: "#161513",
+    inverseInk: "#F4F0E8",
+    inverseMuted: "#A9A398",
+    inverseRule: "rgba(244, 240, 232, 0.18)",
+    inverseAccent: "#E25A42",
+    success: "#15803D",
     successSoft: "rgba(21, 128, 61, 0.1)",
-    warning: "#b45309",
+    warning: "#B45309",
     warningSoft: "rgba(180, 83, 9, 0.12)",
-    tableHeaderBg: "#141413",
-    tableHeaderText: "#faf9f6",
-    tableStripeBg: "#f7f5f0",
-    shadowCard: "0 4px 16px rgba(20, 20, 19, 0.05)",
+    tableHeaderBg: "#161513",
+    tableHeaderText: "#F6F3EC",
+    tableStripeBg: "rgba(22, 21, 19, 0.025)",
+    shadowCard: "none",
   },
   "warm-founder": {
-    slideBg: "linear-gradient(160deg, #14110f 0%, #1f1915 100%)",
-    slideBgSolid: "#14110f",
-    surface: "#211b17",
-    surfaceElevated: "#2a221d",
-    accentSurface: "linear-gradient(135deg, #292018 0%, #36291c 100%)",
-    border: "rgba(245, 226, 200, 0.11)",
-    borderStrong: "rgba(245, 226, 200, 0.2)",
-    textPrimary: "#faf5ef",
-    textSecondary: "#cbbba9",
-    textMuted: "#8d7e6f",
-    accent: "#e59a3e",
-    accentSecondary: "#f5c16c",
-    accentSoft: "rgba(229, 154, 62, 0.16)",
-    accentText: "#f5b867",
-    success: "#4ade80",
+    slideBg: "none",
+    slideBgSolid: "#141210",
+    surface: "#1E1A16",
+    surfaceElevated: "#28221C",
+    accentSurface: "#261E16",
+    border: "rgba(245, 239, 230, 0.13)",
+    borderStrong: "rgba(245, 239, 230, 0.7)",
+    rule: "rgba(245, 239, 230, 0.13)",
+    ruleStrong: "rgba(245, 239, 230, 0.7)",
+    textPrimary: "#F5EFE6",
+    textSecondary: "#B8AA99",
+    textMuted: "#7E7264",
+    accent: "#D99442",
+    accentSecondary: "#F5C16C",
+    accentSoft: "rgba(217, 148, 66, 0.16)",
+    accentText: "#E5AA60",
+    barMuted: "#312A23",
+    inverseBg: "#F5EFE6",
+    inverseInk: "#181410",
+    inverseMuted: "#61564A",
+    inverseRule: "rgba(24, 20, 16, 0.16)",
+    inverseAccent: "#B85C28",
+    success: "#4ADE80",
     successSoft: "rgba(74, 222, 128, 0.14)",
-    warning: "#fbbf24",
+    warning: "#FBBF24",
     warningSoft: "rgba(251, 191, 36, 0.14)",
-    tableHeaderBg: "#2c231c",
-    tableHeaderText: "#faf5ef",
-    tableStripeBg: "rgba(245, 226, 200, 0.03)",
-    shadowCard: "0 10px 28px rgba(0, 0, 0, 0.34)",
+    tableHeaderBg: "#241E19",
+    tableHeaderText: "#F5EFE6",
+    tableStripeBg: "rgba(245, 239, 230, 0.025)",
+    shadowCard: "none",
   },
 };
 
@@ -241,24 +301,33 @@ export function normalizeSlideThemeId(theme?: string): SlideThemeId {
   if (theme && theme in THEME_PALETTES) {
     return theme as SlideThemeId;
   }
-  return "linear-dark";
+  return "swiss-editorial";
 }
 
 export function getSlideThemeStyles(theme: SlideThemeId): string {
   const safeTheme = normalizeSlideThemeId(theme);
   const p = THEME_PALETTES[safeTheme];
-  const fontStack =
-    '"Inter", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif';
+  const serifStack =
+    '"Georgia", "Iowan Old Style", "Source Han Serif SC", "Noto Serif SC", "Songti SC", "STSong", "SimSun", serif';
+  const sansStack =
+    '"Inter", "SF Pro Text", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei UI", "Segoe UI", system-ui, sans-serif';
+  const monoStack =
+    '"JetBrains Mono", "SF Mono", "Cascadia Mono", "Consolas", monospace';
 
   return `
 .mizurisu-slide-scope {
   --slide-w: 1280px;
   --slide-h: 720px;
+  --slide-font-serif: ${serifStack};
+  --slide-font-sans: ${sansStack};
+  --slide-font-mono: ${monoStack};
   --slide-bg: ${p.slideBgSolid};
   --slide-surface: ${p.surface};
   --slide-elevated: ${p.surfaceElevated};
   --slide-border: ${p.border};
   --slide-border-strong: ${p.borderStrong};
+  --slide-rule: ${p.rule};
+  --slide-rule-strong: ${p.ruleStrong};
   --slide-text: ${p.textPrimary};
   --slide-text-secondary: ${p.textSecondary};
   --slide-text-muted: ${p.textMuted};
@@ -266,11 +335,17 @@ export function getSlideThemeStyles(theme: SlideThemeId): string {
   --slide-accent-2: ${p.accentSecondary};
   --slide-accent-soft: ${p.accentSoft};
   --slide-accent-text: ${p.accentText};
+  --slide-bar-muted: ${p.barMuted};
+  --slide-inverse-bg: ${p.inverseBg};
+  --slide-inverse-ink: ${p.inverseInk};
+  --slide-inverse-muted: ${p.inverseMuted};
+  --slide-inverse-rule: ${p.inverseRule};
+  --slide-inverse-accent: ${p.inverseAccent};
   --slide-success: ${p.success};
   --slide-success-soft: ${p.successSoft};
   --slide-warning: ${p.warning};
   --slide-warning-soft: ${p.warningSoft};
-  font-family: ${fontStack};
+  font-family: ${sansStack};
   color: ${p.textPrimary};
 }
 
@@ -280,15 +355,29 @@ export function getSlideThemeStyles(theme: SlideThemeId): string {
   position: relative;
   overflow: hidden;
   box-sizing: border-box;
-  padding: 46px 56px;
+  padding: 44px 76px 38px 76px;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
   background-color: ${p.slideBgSolid};
   background-image: ${p.slideBg};
   color: ${p.textPrimary};
-  font-family: ${fontStack};
+  font-family: ${sansStack};
   -webkit-font-smoothing: antialiased;
+}
+
+.mizurisu-slide-scope .slide.slide-inverse {
+  background-color: ${p.inverseBg};
+  background-image: none;
+  color: ${p.inverseInk};
+  --slide-bg: ${p.inverseBg};
+  --slide-text: ${p.inverseInk};
+  --slide-text-secondary: ${p.inverseMuted};
+  --slide-text-muted: ${p.inverseMuted};
+  --slide-rule: ${p.inverseRule};
+  --slide-rule-strong: ${p.inverseRule};
+  --slide-accent: ${p.inverseAccent};
+  --slide-accent-text: ${p.inverseAccent};
 }
 
 .mizurisu-slide-scope .slide *,
@@ -314,7 +403,7 @@ export function getSlideThemeStyles(theme: SlideThemeId): string {
 
 .mizurisu-slide-scope .slide li {
   margin-bottom: 8px;
-  line-height: 1.5;
+  line-height: 1.55;
   color: ${p.textSecondary};
 }
 
@@ -322,12 +411,69 @@ export function getSlideThemeStyles(theme: SlideThemeId): string {
   color: ${p.textPrimary};
 }
 
+/* 三字体系统工具类 */
+.mizurisu-slide-scope .font-editorial {
+  font-family: ${serifStack};
+  font-weight: 500;
+}
+
+.mizurisu-slide-scope .font-body {
+  font-family: ${sansStack};
+}
+
+.mizurisu-slide-scope .font-code {
+  font-family: ${monoStack};
+  font-variant-numeric: tabular-nums;
+}
+
+/* 通用运行页眉与页脚 */
+.mizurisu-slide-scope .running-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 28px;
+  border-bottom: 1px solid ${p.rule};
+  padding-bottom: 8px;
+  font-family: ${monoStack};
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: ${p.textMuted};
+}
+
+.mizurisu-slide-scope .running-header-minimal {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 24px;
+  font-family: ${monoStack};
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: ${p.textMuted};
+}
+
+.mizurisu-slide-scope .running-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 24px;
+  border-top: 1px solid ${p.rule};
+  padding-top: 8px;
+  font-family: ${monoStack};
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  color: ${p.textMuted};
+}
+
 .mizurisu-slide-scope .slide-header {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
   gap: 24px;
-  margin-bottom: 22px;
+  margin-bottom: 18px;
 }
 
 .mizurisu-slide-scope .slide-header-main {
@@ -336,33 +482,37 @@ export function getSlideThemeStyles(theme: SlideThemeId): string {
 }
 
 .mizurisu-slide-scope .slide-kicker {
-  font-size: 12px;
-  font-weight: 700;
-  letter-spacing: 0.14em;
+  font-family: ${monoStack};
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.16em;
   text-transform: uppercase;
   color: ${p.accentText};
-  margin-bottom: 8px;
+  margin-bottom: 10px;
 }
 
 .mizurisu-slide-scope .slide-h1 {
-  font-size: 54px;
-  font-weight: 700;
-  line-height: 1.12;
-  letter-spacing: -0.025em;
+  font-family: ${serifStack};
+  font-size: 62px;
+  font-weight: 500;
+  line-height: 1.14;
+  letter-spacing: -0.03em;
   color: ${p.textPrimary};
 }
 
 .mizurisu-slide-scope .slide-h2 {
-  font-size: 32px;
-  font-weight: 700;
-  line-height: 1.2;
+  font-family: ${serifStack};
+  font-size: 34px;
+  font-weight: 500;
+  line-height: 1.26;
   letter-spacing: -0.02em;
   color: ${p.textPrimary};
 }
 
 .mizurisu-slide-scope .slide-h3 {
-  font-size: 20px;
-  font-weight: 600;
+  font-family: ${serifStack};
+  font-size: 21px;
+  font-weight: 500;
   line-height: 1.3;
   letter-spacing: -0.01em;
   color: ${p.textPrimary};
@@ -370,9 +520,9 @@ export function getSlideThemeStyles(theme: SlideThemeId): string {
 
 .mizurisu-slide-scope .slide-subtitle,
 .mizurisu-slide-scope .slide-lead {
-  font-size: 18px;
+  font-size: 17px;
   font-weight: 400;
-  line-height: 1.55;
+  line-height: 1.65;
   color: ${p.textSecondary};
   margin-top: 10px;
 }
@@ -386,6 +536,394 @@ export function getSlideThemeStyles(theme: SlideThemeId): string {
   gap: 18px;
 }
 
+/* 原型一：出版物非对称封面 (cover-editorial) */
+.mizurisu-slide-scope .cover-editorial {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding-top: 8px;
+}
+
+.mizurisu-slide-scope .cover-editorial-grid {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 52px;
+}
+
+.mizurisu-slide-scope .cover-editorial-main {
+  width: 636px;
+  display: flex;
+  flex-direction: column;
+}
+
+.mizurisu-slide-scope .cover-editorial-visual {
+  width: 440px;
+  height: 490px;
+  flex-shrink: 0;
+}
+
+.mizurisu-slide-scope .cover-editorial-meta {
+  border-top: 1px solid ${p.ruleStrong};
+  padding-top: 14px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-family: ${monoStack};
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: ${p.textSecondary};
+}
+
+/* 原型二：剧场级断言喘息页 (statement-hero) */
+.mizurisu-slide-scope .statement-stage {
+  flex: 1;
+  min-height: 0;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  max-width: 920px;
+  padding-bottom: 24px;
+}
+
+.mizurisu-slide-scope .statement-index {
+  font-family: ${monoStack};
+  font-size: 13px;
+  letter-spacing: 0.18em;
+  color: ${p.accentText};
+  margin-bottom: 22px;
+}
+
+.mizurisu-slide-scope .statement-quote {
+  font-family: ${serifStack};
+  font-size: 56px;
+  font-weight: 500;
+  line-height: 1.24;
+  letter-spacing: -0.025em;
+  color: ${p.textPrimary};
+}
+
+.mizurisu-slide-scope .hairline-divider {
+  width: 68px;
+  height: 1px;
+  background-color: ${p.ruleStrong};
+  margin: 30px 0 22px 0;
+}
+
+.mizurisu-slide-scope .statement-note {
+  font-size: 17px;
+  line-height: 1.7;
+  color: ${p.textSecondary};
+  max-width: 640px;
+}
+
+.mizurisu-slide-scope .statement-watermark {
+  position: absolute;
+  right: 0;
+  bottom: 18px;
+  font-family: ${serifStack};
+  font-size: 200px;
+  font-weight: 500;
+  line-height: 0.84;
+  color: ${p.textPrimary};
+  opacity: 0.045;
+  pointer-events: none;
+}
+
+/* 原型三：无框巨字指标带 (metric-strip) */
+.mizurisu-slide-scope .metric-strip {
+  width: 100%;
+  border-top: 1px solid ${p.ruleStrong};
+  border-bottom: 1px solid ${p.rule};
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.mizurisu-slide-scope .metric-col {
+  padding: 30px 32px 32px 32px;
+  border-right: 1px solid ${p.rule};
+  display: flex;
+  flex-direction: column;
+}
+
+.mizurisu-slide-scope .metric-col:first-child {
+  padding-left: 0;
+}
+
+.mizurisu-slide-scope .metric-col:last-child {
+  padding-right: 0;
+  border-right: 0;
+}
+
+.mizurisu-slide-scope .metric-index {
+  font-family: ${monoStack};
+  font-size: 12px;
+  letter-spacing: 0.14em;
+  color: ${p.textMuted};
+  margin-bottom: 22px;
+}
+
+.mizurisu-slide-scope .metric-index.is-accent {
+  color: ${p.accentText};
+}
+
+.mizurisu-slide-scope .metric-value {
+  font-family: ${serifStack};
+  font-size: 80px;
+  font-weight: 500;
+  line-height: 1;
+  letter-spacing: -0.03em;
+  font-variant-numeric: tabular-nums;
+  color: ${p.textPrimary};
+  margin-bottom: 20px;
+}
+
+.mizurisu-slide-scope .metric-value.is-accent {
+  color: ${p.accent};
+}
+
+.mizurisu-slide-scope .metric-title {
+  font-size: 16px;
+  font-weight: 600;
+  color: ${p.textPrimary};
+  margin-bottom: 8px;
+}
+
+.mizurisu-slide-scope .metric-desc {
+  font-size: 14px;
+  line-height: 1.66;
+  color: ${p.textSecondary};
+}
+
+.mizurisu-slide-scope .insight-line {
+  border-left: 2px solid ${p.accent};
+  padding-left: 16px;
+  font-size: 15px;
+  line-height: 1.6;
+  color: ${p.textSecondary};
+}
+
+/* 原型四：4:8 非对称焦点图表布局 (chart-spotlight) */
+.mizurisu-slide-scope .chart-split {
+  display: flex;
+  align-items: flex-start;
+  gap: 52px;
+  width: 100%;
+}
+
+.mizurisu-slide-scope .chart-narrative {
+  width: 340px;
+  flex-shrink: 0;
+  padding-top: 6px;
+}
+
+.mizurisu-slide-scope .chart-canvas {
+  flex: 1;
+  min-width: 0;
+}
+
+.mizurisu-slide-scope .narrative-list {
+  border-top: 1px solid ${p.rule};
+  padding-top: 20px;
+  margin-top: 22px;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.mizurisu-slide-scope .narrative-item-title {
+  font-family: ${monoStack};
+  font-size: 13px;
+  font-weight: 600;
+  color: ${p.textPrimary};
+  margin-bottom: 6px;
+}
+
+.mizurisu-slide-scope .narrative-item-desc {
+  font-size: 13.5px;
+  line-height: 1.65;
+  color: ${p.textSecondary};
+}
+
+/* 原型五：无框瑞士排版对比矩阵 (editorial-split) */
+.mizurisu-slide-scope .editorial-matrix {
+  width: 100%;
+}
+
+.mizurisu-slide-scope .editorial-matrix-head {
+  display: grid;
+  grid-template-columns: 160px 464px 504px;
+  align-items: center;
+  padding-bottom: 12px;
+  border-bottom: 1px solid ${p.ruleStrong};
+  font-family: ${monoStack};
+  font-size: 12px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.mizurisu-slide-scope .editorial-matrix-row {
+  display: grid;
+  grid-template-columns: 160px 464px 504px;
+  align-items: center;
+  min-height: 70px;
+  padding: 12px 0;
+  border-bottom: 1px solid ${p.rule};
+}
+
+.mizurisu-slide-scope .matrix-dim {
+  font-size: 14.5px;
+  color: ${p.textMuted};
+  padding-right: 28px;
+  line-height: 1.5;
+}
+
+.mizurisu-slide-scope .matrix-pro {
+  font-size: 15px;
+  color: ${p.textPrimary};
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  line-height: 1.5;
+}
+
+.mizurisu-slide-scope .matrix-dot {
+  width: 5px;
+  height: 5px;
+  background-color: ${p.accent};
+  flex-shrink: 0;
+}
+
+/* 原型六 / 七：架构注解与地平线路线图 */
+.mizurisu-slide-scope .arch-notes {
+  border-top: 1px solid ${p.rule};
+  padding-top: 18px;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 44px;
+}
+
+.mizurisu-slide-scope .horizon-timeline {
+  width: 100%;
+}
+
+.mizurisu-slide-scope .horizon-grid {
+  margin-top: 24px;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 44px;
+}
+
+.mizurisu-slide-scope .horizon-phase {
+  font-family: ${monoStack};
+  font-size: 12px;
+  letter-spacing: 0.14em;
+  color: ${p.textMuted};
+  margin-bottom: 12px;
+}
+
+.mizurisu-slide-scope .horizon-phase.is-accent {
+  color: ${p.accentText};
+}
+
+.mizurisu-slide-scope .horizon-title {
+  font-family: ${serifStack};
+  font-size: 24px;
+  font-weight: 500;
+  line-height: 1.3;
+  color: ${p.textPrimary};
+  margin-bottom: 18px;
+}
+
+.mizurisu-slide-scope .horizon-points {
+  border-top: 1px solid ${p.rule};
+  padding-top: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  font-size: 14.5px;
+  line-height: 1.7;
+  color: ${p.textSecondary};
+}
+
+/* 原型八：反色高对比收尾页 (closing-minimal) */
+.mizurisu-slide-scope .closing-stage {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 6px 0;
+}
+
+.mizurisu-slide-scope .closing-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-family: ${monoStack};
+  font-size: 11px;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: ${p.inverseMuted};
+}
+
+.mizurisu-slide-scope .closing-quote {
+  font-family: ${serifStack};
+  font-size: 60px;
+  font-weight: 500;
+  line-height: 1.18;
+  letter-spacing: -0.025em;
+  color: ${p.inverseInk};
+}
+
+.mizurisu-slide-scope .closing-sub {
+  font-size: 18px;
+  line-height: 1.75;
+  color: ${p.inverseMuted};
+  max-width: 680px;
+  margin-top: 24px;
+}
+
+.mizurisu-slide-scope .closing-footer {
+  border-top: 1px solid ${p.inverseRule};
+  padding-top: 22px;
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+}
+
+.mizurisu-slide-scope .closing-principles {
+  display: flex;
+  align-items: center;
+  gap: 64px;
+}
+
+.mizurisu-slide-scope .closing-principle-label {
+  font-family: ${monoStack};
+  font-size: 11px;
+  letter-spacing: 0.14em;
+  color: ${p.inverseMuted};
+  margin-bottom: 6px;
+}
+
+.mizurisu-slide-scope .closing-principle-val {
+  font-size: 14px;
+  color: ${p.inverseInk};
+}
+
+.mizurisu-slide-scope .closing-stamp {
+  width: 10px;
+  height: 10px;
+  background-color: ${p.inverseAccent};
+  margin-bottom: 4px;
+}
+
+/* 向后兼容既有原子类（弱化冗余圆角与投影） */
 .mizurisu-slide-scope .cover-stage {
   flex: 1;
   min-height: 0;
@@ -411,9 +949,8 @@ export function getSlideThemeStyles(theme: SlideThemeId): string {
 .mizurisu-slide-scope .cover-meta-card {
   background-color: ${p.surface};
   border: 1px solid ${p.border};
-  border-radius: 14px;
+  border-radius: 4px;
   padding: 18px 22px;
-  box-shadow: ${p.shadowCard};
   display: flex;
   flex-direction: column;
   gap: 6px;
@@ -421,7 +958,7 @@ export function getSlideThemeStyles(theme: SlideThemeId): string {
 
 .mizurisu-slide-scope .cover-meta-value {
   font-size: 28px;
-  font-weight: 700;
+  font-weight: 600;
   font-variant-numeric: tabular-nums;
   line-height: 1.2;
   color: ${p.textPrimary};
@@ -454,11 +991,10 @@ export function getSlideThemeStyles(theme: SlideThemeId): string {
 }
 
 .mizurisu-slide-scope .kpi-card {
-  background-color: ${p.surface};
+  background-color: transparent;
   border: 1px solid ${p.border};
-  border-radius: 16px;
-  padding: 24px 26px;
-  box-shadow: ${p.shadowCard};
+  border-radius: 4px;
+  padding: 22px 24px;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
@@ -466,9 +1002,8 @@ export function getSlideThemeStyles(theme: SlideThemeId): string {
 }
 
 .mizurisu-slide-scope .kpi-card.is-accent {
-  background-color: ${p.surfaceElevated};
-  background-image: ${p.accentSurface};
-  border-color: ${p.borderStrong};
+  background-color: ${p.surface};
+  border-color: ${p.accent};
 }
 
 .mizurisu-slide-scope .kpi-label {
@@ -480,7 +1015,7 @@ export function getSlideThemeStyles(theme: SlideThemeId): string {
 
 .mizurisu-slide-scope .kpi-num {
   font-size: 64px;
-  font-weight: 700;
+  font-weight: 600;
   line-height: 1.05;
   letter-spacing: -0.03em;
   font-variant-numeric: tabular-nums;
@@ -488,8 +1023,8 @@ export function getSlideThemeStyles(theme: SlideThemeId): string {
 }
 
 .mizurisu-slide-scope .kpi-unit {
-  font-size: 26px;
-  font-weight: 600;
+  font-size: 24px;
+  font-weight: 500;
   color: ${p.textSecondary};
   margin-left: 4px;
 }
@@ -546,11 +1081,10 @@ export function getSlideThemeStyles(theme: SlideThemeId): string {
 }
 
 .mizurisu-slide-scope .bento-card {
-  background-color: ${p.surface};
+  background-color: transparent;
   border: 1px solid ${p.border};
-  border-radius: 16px;
-  padding: 22px 24px;
-  box-shadow: ${p.shadowCard};
+  border-radius: 4px;
+  padding: 20px 22px;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
@@ -558,21 +1092,20 @@ export function getSlideThemeStyles(theme: SlideThemeId): string {
 }
 
 .mizurisu-slide-scope .bento-card.is-accent {
-  background-color: ${p.surfaceElevated};
-  background-image: ${p.accentSurface};
+  background-color: ${p.surface};
   border-color: ${p.borderStrong};
 }
 
 .mizurisu-slide-scope .cols-2 {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 22px;
+  gap: 24px;
 }
 
 .mizurisu-slide-scope .cols-3 {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 18px;
+  gap: 20px;
 }
 
 .mizurisu-slide-scope .card-title {
@@ -595,19 +1128,19 @@ export function getSlideThemeStyles(theme: SlideThemeId): string {
 }
 
 .mizurisu-slide-scope .timeline-step {
-  background-color: ${p.surface};
+  background-color: transparent;
   border: 1px solid ${p.border};
-  border-radius: 14px;
-  padding: 20px;
-  box-shadow: ${p.shadowCard};
+  border-radius: 4px;
+  padding: 18px;
   display: flex;
   flex-direction: column;
   gap: 10px;
 }
 
 .mizurisu-slide-scope .timeline-num {
+  font-family: ${monoStack};
   font-size: 12px;
-  font-weight: 700;
+  font-weight: 600;
   font-variant-numeric: tabular-nums;
   letter-spacing: 0.08em;
   color: ${p.accentText};
@@ -630,29 +1163,32 @@ export function getSlideThemeStyles(theme: SlideThemeId): string {
   border-collapse: collapse;
   font-size: 14px;
   font-variant-numeric: tabular-nums;
-  background-color: ${p.surface};
-  border: 1px solid ${p.border};
-  border-radius: 12px;
-  overflow: hidden;
+  background-color: transparent;
+  border-top: 1px solid ${p.ruleStrong};
+  border-bottom: 1px solid ${p.ruleStrong};
 }
 
 .mizurisu-slide-scope .slide-table th {
-  background-color: ${p.tableHeaderBg};
-  color: ${p.tableHeaderText};
+  background-color: transparent;
+  color: ${p.textMuted};
+  font-family: ${monoStack};
+  font-size: 12px;
   font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
   text-align: left;
-  padding: 12px 16px;
-  border-bottom: 1px solid ${p.borderStrong};
+  padding: 12px 14px;
+  border-bottom: 1px solid ${p.ruleStrong};
 }
 
 .mizurisu-slide-scope .slide-table td {
-  padding: 11px 16px;
+  padding: 12px 14px;
   color: ${p.textPrimary};
-  border-bottom: 1px solid ${p.border};
+  border-bottom: 1px solid ${p.rule};
 }
 
 .mizurisu-slide-scope .slide-table tbody tr:nth-child(even) td {
-  background-color: ${p.tableStripeBg};
+  background-color: transparent;
 }
 
 .mizurisu-slide-scope .slide-table tbody tr:last-child td {
@@ -670,13 +1206,14 @@ export function getSlideThemeStyles(theme: SlideThemeId): string {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 5px 12px;
-  border-radius: 999px;
-  font-size: 12px;
-  font-weight: 600;
-  letter-spacing: 0.02em;
-  background-color: ${p.surfaceElevated};
-  border: 1px solid ${p.borderStrong};
+  padding: 4px 10px;
+  border-radius: 3px;
+  font-family: ${monoStack};
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.06em;
+  background-color: ${p.surface};
+  border: 1px solid ${p.border};
   color: ${p.textSecondary};
   white-space: nowrap;
 }
@@ -700,44 +1237,41 @@ export function getSlideThemeStyles(theme: SlideThemeId): string {
 }
 
 .mizurisu-slide-scope .callout-strip {
-  background-color: ${p.surfaceElevated};
-  border: 1px solid ${p.borderStrong};
-  border-radius: 12px;
-  padding: 14px 20px;
+  background-color: transparent;
+  border-left: 2px solid ${p.accent};
+  padding: 6px 0 6px 16px;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 16px;
-  font-size: 14px;
-  line-height: 1.5;
+  font-size: 14.5px;
+  line-height: 1.55;
   color: ${p.textSecondary};
 }
 
 .mizurisu-slide-scope .action-list {
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 12px;
 }
 
 .mizurisu-slide-scope .action-item {
-  background-color: ${p.surfaceElevated};
-  border: 1px solid ${p.border};
-  border-radius: 12px;
-  padding: 14px 16px;
+  background-color: transparent;
+  border-bottom: 1px solid ${p.rule};
+  padding: 10px 0 12px 0;
   display: flex;
   align-items: flex-start;
   gap: 12px;
 }
 
 .mizurisu-slide-scope .action-index {
+  font-family: ${monoStack};
   font-size: 12px;
-  font-weight: 700;
+  font-weight: 600;
   font-variant-numeric: tabular-nums;
-  padding: 4px 8px;
-  border-radius: 6px;
-  background-color: ${p.accentSoft};
   color: ${p.accentText};
   flex-shrink: 0;
+  padding-top: 2px;
 }
 
 .mizurisu-slide-scope .action-title {
@@ -774,11 +1308,11 @@ export function getSlideThemeStyles(theme: SlideThemeId): string {
 }
 
 .mizurisu-slide-scope .chart-grid-line {
-  stroke: ${p.border};
+  stroke: ${p.rule};
 }
 
 .mizurisu-slide-scope .chart-axis-line {
-  stroke: ${p.borderStrong};
+  stroke: ${p.ruleStrong};
 }
 
 .mizurisu-slide-scope .chart-axis-text {
@@ -798,8 +1332,7 @@ export function getSlideThemeStyles(theme: SlideThemeId): string {
 }
 
 .mizurisu-slide-scope .chart-bar-base {
-  fill: ${p.textMuted};
-  opacity: 0.45;
+  fill: ${p.barMuted};
 }
 
 .mizurisu-slide-scope .chart-bar-accent {
@@ -814,14 +1347,60 @@ export function getSlideThemeStyles(theme: SlideThemeId): string {
   fill: ${p.success};
 }
 
+/* 内联 SVG 主题自适应语义类（切换 5 套风格实时联动） */
+.mizurisu-slide-scope .svg-accent {
+  fill: ${p.accent};
+}
+
+.mizurisu-slide-scope .svg-accent-stroke {
+  stroke: ${p.accent};
+}
+
+.mizurisu-slide-scope .svg-bar-muted {
+  fill: ${p.barMuted};
+}
+
+.mizurisu-slide-scope .svg-ink {
+  fill: ${p.textPrimary};
+}
+
+.mizurisu-slide-scope .svg-muted {
+  fill: ${p.textSecondary};
+}
+
+.mizurisu-slide-scope .svg-subtle {
+  fill: ${p.textMuted};
+}
+
+.mizurisu-slide-scope .svg-rule {
+  stroke: ${p.rule};
+}
+
+.mizurisu-slide-scope .svg-rule-strong {
+  stroke: ${p.ruleStrong};
+}
+
+.mizurisu-slide-scope .svg-surface {
+  fill: ${p.surface};
+}
+
+.mizurisu-slide-scope .svg-paper {
+  fill: ${p.slideBgSolid};
+}
+
+.mizurisu-slide-scope .svg-inverse-ink {
+  fill: ${p.slideBgSolid};
+}
+
 .mizurisu-slide-scope .slide-footer {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding-top: 14px;
-  margin-top: 14px;
-  border-top: 1px solid ${p.border};
-  font-size: 12px;
+  padding-top: 10px;
+  margin-top: 10px;
+  border-top: 1px solid ${p.rule};
+  font-family: ${monoStack};
+  font-size: 11px;
   font-variant-numeric: tabular-nums;
   color: ${p.textMuted};
 }
@@ -896,9 +1475,14 @@ export function buildSlidesHtmlDocument(spec: SlideDeckSpec): string {
       const notesAttr = slide.notes
         ? ` data-notes="${escapeHtmlAttr(slide.notes)}"`
         : ` data-notes=""`;
+      const archetypeAttr = slide.archetype?.trim()
+        ? ` data-archetype="${escapeHtmlAttr(slide.archetype.trim())}"`
+        : "";
+      const inverseAttr = slide.inverse ? ` data-inverse="true"` : "";
+      const slideClass = slide.inverse ? "slide slide-inverse" : "slide";
       const inner = sanitizeSlideHtml(extractInnerSlideMarkup(slide.html || ""));
       return [
-        `    <section class="slide" data-slide-index="${slideNum}" data-title="${escapeHtmlAttr(slideTitle)}"${notesAttr} style="width: 1280px; height: 720px; position: relative; overflow: hidden;">`,
+        `    <section class="${slideClass}" data-slide-index="${slideNum}" data-title="${escapeHtmlAttr(slideTitle)}"${notesAttr}${archetypeAttr}${inverseAttr} style="width: 1280px; height: 720px; position: relative; overflow: hidden;">`,
         inner,
         `    </section>`,
       ].join("\n");
@@ -1046,9 +1630,15 @@ export function parseSlidesHtmlWithRegex(html: string): SlideDeckSpec {
     const slideTitle =
       readTagAttr(blk.openTag, "data-title")?.trim() || `第 ${idx + 1} 页`;
     const notesRaw = readTagAttr(blk.openTag, "data-notes");
+    const archetypeRaw = readTagAttr(blk.openTag, "data-archetype")?.trim();
+    const classAttr = readTagAttr(blk.openTag, "class") || "";
+    const inverseAttr = readTagAttr(blk.openTag, "data-inverse")?.trim().toLowerCase();
+    const isInverse = /\bslide-inverse\b/i.test(classAttr) || inverseAttr === "true";
     return {
       title: slideTitle,
       notes: notesRaw && notesRaw.length > 0 ? notesRaw : undefined,
+      ...(archetypeRaw ? { archetype: archetypeRaw } : {}),
+      ...(isInverse ? { inverse: true } : {}),
       html: sanitizeSlideHtml(blk.innerHtml),
     };
   });
@@ -1124,9 +1714,15 @@ export function parseSlidesHtmlDocument(html: string): SlideDeckSpec {
         .querySelector(".slide-h1, .slide-h2, h1, h2")
         ?.textContent?.trim();
       const notesAttr = el.getAttribute("data-notes");
+      const archetypeAttr = el.getAttribute("data-archetype")?.trim();
+      const inverseAttr = el.getAttribute("data-inverse")?.trim().toLowerCase();
+      const isInverse =
+        el.classList.contains("slide-inverse") || inverseAttr === "true";
       return {
         title: attrTitle || headingTitle || `第 ${idx + 1} 页`,
         notes: notesAttr && notesAttr.length > 0 ? notesAttr : undefined,
+        ...(archetypeAttr ? { archetype: archetypeAttr } : {}),
+        ...(isInverse ? { inverse: true } : {}),
         html: sanitizeSlideHtml(el.innerHTML.trim()),
       };
     });
@@ -1165,6 +1761,8 @@ export function updateSlideInHtmlDocument(
   deck.slides[slideIndex - 1] = {
     title: patch.title !== undefined ? patch.title : target.title,
     notes: patch.notes !== undefined ? patch.notes : target.notes,
+    archetype: patch.archetype !== undefined ? patch.archetype : target.archetype,
+    inverse: patch.inverse !== undefined ? patch.inverse : target.inverse,
     html: sanitizeSlideHtml(patch.html !== undefined ? patch.html : target.html),
   };
 
@@ -1334,9 +1932,15 @@ function createOffscreenSlideHost(
 
   const slideEls: HTMLElement[] = deck.slides.map((slide, idx) => {
     const section = document.createElement("section");
-    section.className = "slide";
+    section.className = slide.inverse ? "slide slide-inverse" : "slide";
     section.setAttribute("data-slide-index", String(idx + 1));
     section.setAttribute("data-title", slide.title);
+    if (slide.archetype?.trim()) {
+      section.setAttribute("data-archetype", slide.archetype.trim());
+    }
+    if (slide.inverse) {
+      section.setAttribute("data-inverse", "true");
+    }
     if (slide.notes) {
       section.setAttribute("data-notes", slide.notes);
     }
@@ -1350,6 +1954,76 @@ function createOffscreenSlideHost(
   });
 
   return { host, slideEls };
+}
+
+/**
+ * 统计单页剥离样式与矢量图之后的可见文本量（中文字符数 + 英文词数）
+ */
+function countSlideWords(slideHtml: string): number {
+  const plain = decodeHtmlEntities(
+    slideHtml
+      .replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi, " ")
+      .replace(/<svg\b[^>]*>[\s\S]*?<\/svg>/gi, " ")
+      .replace(/<!--[\s\S]*?-->/g, " ")
+      .replace(/<[^>]+>/g, " ")
+  );
+  const cjkMatches = plain.match(/[\u4e00-\u9fff]/g);
+  const enWords = plain
+    .replace(/[\u4e00-\u9fff]/g, " ")
+    .match(/[A-Za-z0-9][A-Za-z0-9_.-]*/g);
+  return (cjkMatches?.length ?? 0) + (enWords?.length ?? 0);
+}
+
+/**
+ * 统计单页内含有的圆角/卡片容器数量（bento-card / kpi-card / cover-meta-card / timeline-step / action-item）
+ */
+function countSlideCardContainers(slideHtml: string): number {
+  const cardTagRe =
+    /<[a-z]+\b[^>]*\bclass\s*=\s*(?:"[^"]*\b(?:bento-card|kpi-card|cover-meta-card|timeline-step|action-item)\b[^"]*"|'[^']*\b(?:bento-card|kpi-card|cover-meta-card|timeline-step|action-item)\b[^']*')[^>]*>/gi;
+  return slideHtml.match(cardTagRe)?.length ?? 0;
+}
+
+function scanAntiSlopHeuristics(
+  deck: SlideDeckSpec,
+  issues: SlideValidationIssue[]
+): void {
+  deck.slides.forEach((slide, idx) => {
+    const slideNumber = idx + 1;
+    const slideTitle = slide.title || `第 ${slideNumber} 页`;
+
+    if (idx > 0) {
+      const prevArch = deck.slides[idx - 1]?.archetype?.trim();
+      const currArch = slide.archetype?.trim();
+      if (prevArch && currArch && prevArch === currArch) {
+        issues.push({
+          slideIndex: slideNumber,
+          severity: "warning",
+          code: "SLIDE_CONSECUTIVE_ARCHETYPE",
+          message: `第 ${slideNumber} 页「${slideTitle}」与上一页使用了相同的版式原型 (${currArch})，建议交替不同视觉结构以保持阅读节奏。`,
+        });
+      }
+    }
+
+    const cardCount = countSlideCardContainers(slide.html || "");
+    if (cardCount >= 5) {
+      issues.push({
+        slideIndex: slideNumber,
+        severity: "warning",
+        code: "SLIDE_CARD_OVERUSE",
+        message: `第 ${slideNumber} 页「${slideTitle}」堆砌了 ${cardCount} 个卡片容器，容易产生“卡片盒子综合征”；建议改用无框指标带 (.metric-strip)、瑞士矩阵 (.editorial-matrix) 或地平线路线图 (.horizon-timeline)。`,
+      });
+    }
+
+    const wordCount = countSlideWords(slide.html || "");
+    if (wordCount > 220) {
+      issues.push({
+        slideIndex: slideNumber,
+        severity: "warning",
+        code: "SLIDE_TEXT_OVERLOAD",
+        message: `第 ${slideNumber} 页「${slideTitle}」可见字数约 ${wordCount}（超过 220 上限），建议精简屏幕要点并将详细论证下沉至 notes 演讲者备注。`,
+      });
+    }
+  });
 }
 
 export function validateSlidesHtml(html: string): SlideValidationReport {
@@ -1368,6 +2042,9 @@ export function validateSlidesHtml(html: string): SlideValidationReport {
 
   // 1. 静态 CSS 黑名单扫描
   scanHtmlStaticCssBlacklist(html, deck, issues);
+
+  // 2. 反 AI Slop 审美提示扫描（warning 级，不阻塞正常导出）
+  scanAntiSlopHeuristics(deck, issues);
 
   // 2. 浏览器环境下无 transform 离屏 1280×720 溢出体检
   if (typeof document !== "undefined" && document.body) {
@@ -1460,6 +2137,60 @@ async function blobToUint8Array(blob: Blob): Promise<Uint8Array> {
   return new Uint8Array(buf);
 }
 
+/**
+ * 将依赖主题 CSS 类的 SVG 子节点计算样式固化为显式属性，避免导出 PPTX 脱离样式表后退化为纯黑图形
+ */
+export function inlineSvgComputedColors(root: HTMLElement): void {
+  if (typeof window === "undefined" || typeof window.getComputedStyle !== "function") {
+    return;
+  }
+
+  const svgNodes = root.querySelectorAll<SVGElement>(
+    "svg path, svg rect, svg circle, svg ellipse, svg line, svg polyline, svg polygon, svg text, svg tspan"
+  );
+
+  for (const node of Array.from(svgNodes)) {
+    const cs = window.getComputedStyle(node);
+    const tag = node.tagName.toLowerCase();
+    const rawFill = node.getAttribute("fill")?.trim().toLowerCase();
+    const rawStroke = node.getAttribute("stroke")?.trim().toLowerCase();
+
+    if (tag !== "line" && rawFill !== "none") {
+      const fillVal = cs.fill?.trim();
+      if (fillVal && fillVal !== "none" && fillVal !== "transparent" && fillVal !== "rgba(0, 0, 0, 0)") {
+        node.setAttribute("fill", fillVal);
+      }
+    }
+
+    if (rawStroke !== "none") {
+      const strokeVal = cs.stroke?.trim();
+      if (
+        strokeVal &&
+        strokeVal !== "none" &&
+        strokeVal !== "transparent" &&
+        strokeVal !== "rgba(0, 0, 0, 0)"
+      ) {
+        node.setAttribute("stroke", strokeVal);
+        const sw = cs.strokeWidth?.trim();
+        if (sw && sw !== "0px" && !node.hasAttribute("stroke-width")) {
+          node.setAttribute("stroke-width", sw);
+        }
+      }
+    }
+
+    const op = cs.opacity?.trim();
+    if (op && op !== "1" && !node.hasAttribute("opacity")) {
+      node.setAttribute("opacity", op);
+    }
+
+    if (tag === "text" || tag === "tspan") {
+      if (cs.fontFamily) node.setAttribute("font-family", cs.fontFamily);
+      if (cs.fontSize) node.setAttribute("font-size", cs.fontSize);
+      if (cs.fontWeight) node.setAttribute("font-weight", cs.fontWeight);
+    }
+  }
+}
+
 export async function exportHtmlSlidesToPptxBytes(
   html: string,
   filename?: string
@@ -1477,6 +2208,7 @@ export async function exportHtmlSlidesToPptxBytes(
   document.body.appendChild(host);
 
   try {
+    inlineSvgComputedColors(host);
     const targetName =
       filename ||
       `${(deck.title || "presentation").replace(/[\\/:*?"<>|]/g, "_")}.pptx`;
@@ -1499,260 +2231,309 @@ export async function exportHtmlSlidesToPptxBytes(
 export function createStarterDemoSlidesHtml(): string {
   const spec: SlideDeckSpec = {
     title: "示例_产品季度汇报",
-    theme: "linear-dark",
+    theme: "swiss-editorial",
     slides: [
       {
-        title: "2026 Q2 产品与经营季度汇报",
+        title: "2026 Q2 经营复盘与 Q3 战略演进",
+        archetype: "cover-editorial",
         notes:
-          "开场致谢：本页展示 Q2 整体经营跃迁。围绕本地 Office 引擎与多模型中转网关，半年度总营收达 1,845 万元，同比增速 24.0%。",
+          "开场定调：围绕示例_季度销售数据.xlsx 的真实经营指标，本汇报采用高克制出版级版式展示 Q2 跃迁与 Q3 战区布局。",
         html: `
-<div class="cover-stage">
-  <div class="badge-row" style="justify-content: space-between; width: 100%;">
-    <div class="badge is-accent">2026 Q2 EXECUTIVE BRIEF</div>
-    <div class="badge">Mizurisu Agent Intelligence</div>
+<div class="cover-editorial">
+  <div class="cover-editorial-grid">
+    <div class="cover-editorial-main">
+      <div class="slide-kicker" style="margin-bottom: 36px;">ISSUE 02 &nbsp;&middot;&nbsp; EXECUTIVE BRIEFING &nbsp;&middot;&nbsp; 2026</div>
+      <h1 class="slide-h1" style="margin-bottom: 24px;">本地智能办公平台<br />Q2 经营复盘与演进</h1>
+      <div class="font-code" style="font-size: 13px; letter-spacing: 0.12em; color: var(--slide-accent); margin-bottom: 34px;">
+        ARCHITECTURAL CLARITY &middot; DATA SOURCE: 示例_季度销售数据.XLSX
+      </div>
+      <p class="slide-lead" style="max-width: 480px; margin-top: 0;">
+        依托本地计算沙箱与多模型中转网关，半年度累计营收突破 ¥1,845 万，四大战区全线保持两位数同比增速。
+      </p>
+    </div>
+
+    <div class="cover-editorial-visual">
+      <svg viewBox="0 0 440 490" width="440" height="490" aria-label="16:9 编辑部结构网格线框">
+        <rect x="0.5" y="0.5" width="439" height="489" fill="none" class="svg-rule" stroke-width="1" />
+        <line x1="110" y1="0" x2="110" y2="490" class="svg-rule" stroke-width="0.75" stroke-dasharray="3 4" />
+        <line x1="220" y1="0" x2="220" y2="490" class="svg-rule" stroke-width="0.75" />
+        <line x1="330" y1="0" x2="330" y2="490" class="svg-rule" stroke-width="0.75" stroke-dasharray="3 4" />
+        <line x1="0" y1="122" x2="440" y2="122" class="svg-rule" stroke-width="0.75" />
+        <line x1="0" y1="245" x2="440" y2="245" class="svg-rule" stroke-width="0.75" stroke-dasharray="3 4" />
+        <line x1="0" y1="368" x2="440" y2="368" class="svg-rule" stroke-width="0.75" />
+
+        <rect x="44" y="54" width="286" height="161" class="svg-surface svg-rule-strong" fill-opacity="0.55" stroke-width="1" />
+        <rect x="110" y="122" width="286" height="161" fill="none" class="svg-rule-strong" stroke-width="1" />
+        <rect x="44" y="245" width="212" height="123" fill="none" class="svg-rule" stroke-width="1" />
+
+        <text x="56" y="76" font-family="JetBrains Mono, Consolas, monospace" font-size="10" letter-spacing="1.4" class="svg-subtle">H1 REVENUE ¥1,845W</text>
+        <text x="122" y="144" font-family="JetBrains Mono, Consolas, monospace" font-size="10" letter-spacing="1.4" class="svg-subtle">+24.0% YOY AVERAGE</text>
+        <text x="56" y="354" font-family="JetBrains Mono, Consolas, monospace" font-size="10" letter-spacing="1.4" class="svg-muted">90 / 10 VISUAL DISCIPLINE</text>
+
+        <line x1="44" y1="215" x2="330" y2="54" class="svg-rule" stroke-width="0.75" />
+        <rect x="308" y="314" width="88" height="124" class="svg-accent" />
+        <line x1="296" y1="314" x2="320" y2="314" class="svg-rule-strong" stroke-width="1" />
+        <line x1="308" y1="302" x2="308" y2="326" class="svg-rule-strong" stroke-width="1" />
+        <text x="318" y="424" font-family="JetBrains Mono, Consolas, monospace" font-size="10" letter-spacing="1.2" class="svg-inverse-ink">FOCUS Q2</text>
+      </svg>
+    </div>
   </div>
 
-  <div class="cover-hero">
-    <div class="slide-kicker">PRODUCT &amp; REVENUE REVIEW</div>
-    <h1 class="slide-h1">本地智能办公平台<br />Q2 经营复盘与 Q3 演进</h1>
-    <p class="slide-subtitle">以 HTML-First 演示引擎与多模型中转网关为核心，打造零后端高保真办公闭环</p>
-  </div>
-
-  <div class="cover-meta-grid">
-    <div class="cover-meta-card">
-      <span class="kpi-label">半年度总营收</span>
-      <span class="cover-meta-value">¥1,845 万</span>
-      <span class="kpi-sub">数据源：示例_季度销售数据.xlsx</span>
-    </div>
-    <div class="cover-meta-card">
-      <span class="kpi-label">平均同比增速</span>
-      <span class="cover-meta-value is-success">+24.0%</span>
-      <span class="kpi-sub">华南与西南区域增长领跑</span>
-    </div>
-    <div class="cover-meta-card">
-      <span class="kpi-label">全本地格式闭环</span>
-      <span class="cover-meta-value is-accent">4 大内核</span>
-      <span class="kpi-sub">Excel · Word · Slides · PDF</span>
-    </div>
+  <div class="cover-editorial-meta">
+    <span>MIZURISU AGENT WORKBENCH</span>
+    <span>6 ARCHETYPES &middot; ZERO CARD-ITIS</span>
+    <span>EDITION 2026 Q2</span>
   </div>
 </div>`,
       },
       {
-        title: "核心经营指标达成（KPI 看板）",
+        title: "增长的本质：确定性闭环",
+        archetype: "statement-hero",
         notes:
-          "核心结论：Q2 营收环比大涨 21% 至 1,010 万元；API 中转网关以 31% 增速成为第二增长曲线。",
+          "断言页故意保留六成以上留白：Q2 增长并非来自堆栈冗余功能，而是把多表核算、办公生成与多模型网关收束成一体。",
         html: `
-<div class="slide-header">
-  <div class="slide-header-main">
-    <div class="slide-kicker">Q2 KEY PERFORMANCE</div>
+<div class="running-header-minimal">
+  <span>01 &nbsp;&middot;&nbsp; STRATEGIC PREMISE</span>
+  <span>DETERMINISTIC WORKBENCH</span>
+</div>
+
+<div class="statement-stage">
+  <div class="statement-index">01</div>
+  <h2 class="statement-quote">
+    增长的真正壁垒，<br />
+    不在铺满功能的堆砌，<br />
+    而在把复杂办公压缩为<span style="color: var(--slide-accent);">确定性闭环</span>。
+  </h2>
+  <div class="hairline-divider"></div>
+  <p class="statement-note">
+    本地沙箱口径校验消除数字幻觉，HTML-First 演示引擎将繁琐排版的边际成本趋近于零，让一线团队专注关键决策。
+  </p>
+  <div class="statement-watermark" aria-hidden="true">01</div>
+</div>
+
+<div class="running-footer">
+  <span>MIZURISU Q2 OPERATING REVIEW</span>
+  <span>02 / 06</span>
+</div>`,
+      },
+      {
+        title: "半年度核心经营指标达成",
+        archetype: "metric-strip",
+        notes:
+          "无框指标带展示三个决策级数字：半年 1,845 万总营收、24.0% 平均同比增速，以及华南 API 中转网关 +31.0% 的高毛利引擎。",
+        html: `
+<div class="running-header">
+  <span>02 &nbsp;&middot;&nbsp; PERFORMANCE BENCHMARK</span>
+  <span>FY2026 H1 ACTUALS</span>
+</div>
+
+<div style="flex: 1; display: flex; flex-direction: column; justify-content: center; gap: 32px;">
+  <div>
+    <div class="slide-kicker">QUARTERLY TRACTION</div>
     <h2 class="slide-h2">半年度营收突破 ¥1,845 万，Q2 环比提速 21%</h2>
   </div>
-  <div class="badge-row">
-    <div class="badge is-success">目标达成率 108%</div>
+
+  <div class="metric-strip">
+    <div class="metric-col">
+      <div class="metric-index">01 / H1 REVENUE</div>
+      <div class="metric-value">¥1,845<span style="font-size: 28px; margin-left: 4px;">万</span></div>
+      <div class="metric-title">半年度累计营收</div>
+      <p class="metric-desc">Q1 835 万跃升至 Q2 1,010 万，单季环比增幅达 21.0%。</p>
+    </div>
+
+    <div class="metric-col">
+      <div class="metric-index is-accent">02 / YOY VELOCITY</div>
+      <div class="metric-value is-accent">+24.0%</div>
+      <div class="metric-title">四大战区平均同比</div>
+      <p class="metric-desc">华东企服筑牢基本盘，华南与西南连续两季领跑增速榜。</p>
+    </div>
+
+    <div class="metric-col">
+      <div class="metric-index">03 / SECOND CURVE</div>
+      <div class="metric-value">+31.0%</div>
+      <div class="metric-title">API 中转网关增速</div>
+      <p class="metric-desc">半年贡献 ¥478 万高毛利营收，成为规模扩张核心引擎。</p>
+    </div>
+  </div>
+
+  <div class="insight-line">
+    <strong style="color: var(--slide-text);">核心判断：</strong>华东区企业版 SaaS 贡献 38.2% 营收基本盘，Q3 重点向华南与西南高增速战区复制渗透。
   </div>
 </div>
 
-<div class="slide-body">
-  <div class="kpi-grid">
-    <div class="kpi-card is-accent">
-      <div class="kpi-label">半年度累计营收</div>
-      <div class="kpi-num">1,845<span class="kpi-unit">万</span></div>
-      <div>
-        <div class="kpi-delta">+24.0% YoY 平均增速</div>
-        <div class="kpi-sub">Q1 ¥835万 → Q2 ¥1,010万</div>
-      </div>
-    </div>
-
-    <div class="kpi-card">
-      <div class="kpi-label">Q2 单季环比跃升</div>
-      <div class="kpi-num">+21.0%</div>
-      <div>
-        <div class="kpi-delta">+¥175万 净增量</div>
-        <div class="kpi-sub">四大战区连续两季正增长</div>
-      </div>
-    </div>
-
-    <div class="kpi-card">
-      <div class="kpi-label">API 中转网关增速</div>
-      <div class="kpi-num">+31.0%</div>
-      <div>
-        <div class="kpi-delta is-accent">华南区核心引擎</div>
-        <div class="kpi-sub">半年贡献 ¥478 万高毛利营收</div>
-      </div>
-    </div>
-  </div>
-
-  <div class="callout-strip">
-    <span><strong>经营结论：</strong>华东区企业版 SaaS 贡献 38.2% 营收基本盘，API 网关正加速向华南与西南复制。</span>
-    <span class="badge">Q2 审计已校验</span>
-  </div>
-</div>
-
-<div class="slide-footer">
-  <span>Mizurisu Agent 2026 Q2 经营复盘</span>
-  <span>02 / 04</span>
+<div class="running-footer">
+  <span>DATA SOURCE: 示例_季度销售数据.XLSX</span>
+  <span>03 / 06</span>
 </div>`,
       },
       {
-        title: "Bento 双栏架构与核心能力矩阵",
+        title: "四大战区 Q2 营收焦点分布",
+        archetype: "chart-spotlight",
         notes:
-          "架构亮点：通过 1280×720 HTML-First 渲染引擎 + 幻灯片格式引擎坐标提取，彻底告别传统模板简陋排版。",
+          "麦肯锡灰底单色柱状图：华东区 385 万以主焦点色突出显示，其余战区统一中性灰排布，2 秒读懂 2.4 倍体量梯度。",
         html: `
-<div class="slide-header">
-  <div class="slide-header-main">
-    <div class="slide-kicker">ARCHITECTURE &amp; CAPABILITIES</div>
-    <h2 class="slide-h2">Bento 级多模态工作台与本地引擎矩阵</h2>
+<div class="running-header">
+  <span>03 &nbsp;&middot;&nbsp; REGIONAL EVIDENCE</span>
+  <span>Q2 REVENUE BREAKDOWN (RMB 10K)</span>
+</div>
+
+<div style="flex: 1; display: flex; flex-direction: column; justify-content: center; gap: 24px;">
+  <div>
+    <h2 class="slide-h2">华东区单季 385 万稳居压舱石，四大战区呈现 2.4 倍清晰梯度</h2>
   </div>
-  <div class="badge-row">
-    <div class="badge is-accent">Zero-Backend Local</div>
+
+  <div class="chart-split">
+    <div class="chart-narrative">
+      <div class="slide-kicker" style="margin-bottom: 12px;">KEY TAKEAWAY</div>
+      <p style="font-size: 15px; line-height: 1.72; color: var(--slide-text);">
+        华东大区依靠企服年度大单贡献最高绝对营收；与此同时，华南与西南依托多模型网关需求，展现最强季度环比弹性。
+      </p>
+
+      <div class="narrative-list">
+        <div>
+          <div class="narrative-item-title">A. 华东稳态压舱（¥385万）</div>
+          <div class="narrative-item-desc">较 Q1 的 320 万增长 20.3%，续费与增购率保持高位。</div>
+        </div>
+        <div>
+          <div class="narrative-item-title">B. 华南/西南快速放量</div>
+          <div class="narrative-item-desc">华南 Q2 达 268 万（+27.6% QoQ），西南达 162 万（+29.6% QoQ）。</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="chart-canvas">
+      <svg viewBox="0 0 700 370" width="700" height="370" aria-label="四大战区 Q2 营收对比柱状图">
+        <!-- 顶部 2.4x 体量跨度折线标注，0 条背景网格线 -->
+        <path d="M 105 92 L 105 26 L 595 26 L 595 212" fill="none" class="svg-accent-stroke" stroke-width="1.25" stroke-dasharray="3 3" />
+        <circle cx="105" cy="92" r="2.5" class="svg-accent" />
+        <circle cx="595" cy="212" r="2.5" class="svg-accent" />
+        <rect x="275" y="13" width="150" height="24" class="svg-paper" />
+        <text x="350" y="29" text-anchor="middle" font-family="JetBrains Mono, Consolas, monospace" font-size="12" font-weight="600" class="svg-accent">2.4× 区域体量落差</text>
+
+        <!-- 柱 1: 华东区 385 万（唯一高亮焦点色） -->
+        <rect class="chart-bar-accent svg-accent" x="65" y="114" width="80" height="206" />
+        <text x="105" y="102" text-anchor="middle" font-family="JetBrains Mono, Consolas, monospace" font-size="17" font-weight="600" class="svg-accent">385</text>
+        <text x="105" y="348" text-anchor="middle" font-family="Inter, PingFang SC, Microsoft YaHei UI, sans-serif" font-size="13.5" font-weight="600" class="svg-ink">华东区</text>
+
+        <!-- 柱 2: 华南区 268 万 -->
+        <rect class="chart-bar-base svg-bar-muted" x="228" y="177" width="80" height="143" />
+        <text x="268" y="165" text-anchor="middle" font-family="JetBrains Mono, Consolas, monospace" font-size="14" class="svg-ink">268</text>
+        <text x="268" y="348" text-anchor="middle" font-family="Inter, PingFang SC, Microsoft YaHei UI, sans-serif" font-size="13.5" class="svg-muted">华南区</text>
+
+        <!-- 柱 3: 华北区 195 万 -->
+        <rect class="chart-bar-base svg-bar-muted" x="392" y="216" width="80" height="104" />
+        <text x="432" y="204" text-anchor="middle" font-family="JetBrains Mono, Consolas, monospace" font-size="14" class="svg-subtle">195</text>
+        <text x="432" y="348" text-anchor="middle" font-family="Inter, PingFang SC, Microsoft YaHei UI, sans-serif" font-size="13.5" class="svg-muted">华北区</text>
+
+        <!-- 柱 4: 西南区 162 万 -->
+        <rect class="chart-bar-base svg-bar-muted" x="555" y="233" width="80" height="87" />
+        <text x="595" y="221" text-anchor="middle" font-family="JetBrains Mono, Consolas, monospace" font-size="14" class="svg-subtle">162</text>
+        <text x="595" y="348" text-anchor="middle" font-family="Inter, PingFang SC, Microsoft YaHei UI, sans-serif" font-size="13.5" class="svg-muted">西南区</text>
+
+        <!-- 唯一底部基线 -->
+        <line x1="20" y1="320" x2="680" y2="320" class="svg-rule-strong" stroke-width="1.2" />
+      </svg>
+    </div>
   </div>
 </div>
 
-<div class="slide-body">
-  <div class="bento-grid">
-    <div class="bento-card is-accent span-7">
-      <div class="badge-row">
-        <div class="badge is-accent">核心升级</div>
-        <div class="badge">5 套主题</div>
-        <div class="badge is-success">0 溢出自检</div>
-      </div>
-      <h3 class="slide-h3">HTML-First 幻灯片引擎与原生 PPTX 导出</h3>
-      <p class="card-desc">以 1280×720 精密画布承载 KPI 巨字、Bento 卡与矢量 SVG，通过幻灯片格式引擎一键导出可编辑矢量幻灯片。</p>
-    </div>
-
-    <div class="bento-card span-5">
-      <div class="badge-row">
-        <div class="badge">站点鉴权</div>
-      </div>
-      <h3 class="slide-h3">账号登录自动同步 Key</h3>
-      <p class="card-desc">支持站点账号密码一键签发与揭露令牌，自动探测站内真实模型列表，消除手工配置摩擦。</p>
-    </div>
-
-    <div class="bento-card span-4">
-      <div class="card-title">Excel 公式工作台</div>
-      <p class="card-desc">内置 fx 坐标公式栏，支持 SUM / AVERAGE 实时计算与增量修订。</p>
-    </div>
-
-    <div class="bento-card span-4">
-      <div class="card-title">Word / PDF 双向流</div>
-      <p class="card-desc">本地生成排版规范的 docx 与 pdf 文档，支持历史版本一键回滚。</p>
-    </div>
-
-    <div class="bento-card span-4">
-      <div class="card-title">隔离 JS 计算沙箱</div>
-      <p class="card-desc">隔离 JS 环境完成数据清洗与透视聚合，杜绝大模型数字幻觉。</p>
-    </div>
-  </div>
-</div>
-
-<div class="slide-footer">
-  <span>Mizurisu Agent 2026 Q2 经营复盘</span>
-  <span>03 / 04</span>
+<div class="running-footer">
+  <span>UNIT: 万元 RMB &middot; VERIFIED BY LOCAL SANDBOX</span>
+  <span>04 / 06</span>
 </div>`,
       },
       {
-        title: "区域营收增长对比与 Q3 行动路线",
+        title: "工作流演进：从碎片拼贴到零摩擦闭环",
+        archetype: "editorial-split",
         notes:
-          "收尾行动项：Q3 重点推动华南/西南 API 放量、Tauri 桌面离线闭环及全自动汇报工作流。",
+          "无框瑞士对比矩阵：以明度对比取代彩色卡片对比，直观呈现 Mizurisu Agent v0.2 在计算真实性、就地编辑与演示规范上的代际优势。",
         html: `
-<div class="slide-header">
-  <div class="slide-header-main">
-    <div class="slide-kicker">REGIONAL GROWTH &amp; Q3 ROADMAP</div>
-    <h2 class="slide-h2">华东领跑基本盘，Q3 聚焦高增速战区放量</h2>
-  </div>
-  <div class="badge-row">
-    <div class="badge">单位：万元</div>
-  </div>
+<div class="running-header">
+  <span>04 &nbsp;&middot;&nbsp; WORKFLOW CONTRAST</span>
+  <span>PARADIGM UPGRADE</span>
 </div>
 
-<div class="slide-body">
-  <div class="bento-grid">
-    <div class="bento-card span-7">
-      <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 4px;">
-        <div class="card-title">各区域 Q1 vs Q2 营收对比</div>
-        <div class="chart-legend">
-          <span>■ Q1 营收</span>
-          <span class="chart-legend-accent">■ Q2 营收</span>
-        </div>
-      </div>
+<div style="flex: 1; display: flex; flex-direction: column; justify-content: center; gap: 28px;">
+  <div>
+    <h2 class="slide-h2">四项工程确定性，淘汰传统办公插件的拼贴惯性</h2>
+  </div>
 
-      <div class="chart-frame">
-        <svg viewBox="0 0 600 280" width="600" height="280" style="width: 100%; height: 270px; display: block;">
-          <line class="chart-grid-line" x1="48" y1="36" x2="576" y2="36" stroke="#262a36" stroke-width="1" />
-          <line class="chart-grid-line" x1="48" y1="88" x2="576" y2="88" stroke="#262a36" stroke-width="1" />
-          <line class="chart-grid-line" x1="48" y1="140" x2="576" y2="140" stroke="#262a36" stroke-width="1" />
-          <line class="chart-grid-line" x1="48" y1="192" x2="576" y2="192" stroke="#262a36" stroke-width="1" />
-          <line class="chart-axis-line" x1="48" y1="244" x2="576" y2="244" stroke="#363b4c" stroke-width="1.2" />
-
-          <text class="chart-axis-text" x="40" y="40" text-anchor="end" fill="#6c7383" font-size="11" font-family="Inter, PingFang SC, Microsoft YaHei, sans-serif">400</text>
-          <text class="chart-axis-text" x="40" y="92" text-anchor="end" fill="#6c7383" font-size="11" font-family="Inter, PingFang SC, Microsoft YaHei, sans-serif">300</text>
-          <text class="chart-axis-text" x="40" y="144" text-anchor="end" fill="#6c7383" font-size="11" font-family="Inter, PingFang SC, Microsoft YaHei, sans-serif">200</text>
-          <text class="chart-axis-text" x="40" y="196" text-anchor="end" fill="#6c7383" font-size="11" font-family="Inter, PingFang SC, Microsoft YaHei, sans-serif">100</text>
-          <text class="chart-axis-text" x="40" y="248" text-anchor="end" fill="#6c7383" font-size="11" font-family="Inter, PingFang SC, Microsoft YaHei, sans-serif">0</text>
-
-          <!-- 华东区: 320 / 385 -->
-          <rect class="chart-bar-base" x="78" y="77.6" width="38" height="166.4" rx="5" fill="#4b5578" />
-          <text class="chart-val-text" x="97" y="70" text-anchor="middle" fill="#a2a9b8" font-size="11" font-family="Inter, PingFang SC, Microsoft YaHei, sans-serif">320</text>
-          <rect class="chart-bar-accent" x="122" y="43.8" width="38" height="200.2" rx="5" fill="#5e6ad2" />
-          <text class="chart-val-strong" x="141" y="36" text-anchor="middle" fill="#f7f8f8" font-size="12" font-weight="700" font-family="Inter, PingFang SC, Microsoft YaHei, sans-serif">385</text>
-          <text class="chart-label-text" x="119" y="266" text-anchor="middle" fill="#e2e6ee" font-size="13" font-weight="600" font-family="Inter, PingFang SC, Microsoft YaHei, sans-serif">华东区</text>
-
-          <!-- 华南区: 210 / 268 -->
-          <rect class="chart-bar-base" x="208" y="134.8" width="38" height="109.2" rx="5" fill="#4b5578" />
-          <text class="chart-val-text" x="227" y="127" text-anchor="middle" fill="#a2a9b8" font-size="11" font-family="Inter, PingFang SC, Microsoft YaHei, sans-serif">210</text>
-          <rect class="chart-bar-secondary" x="252" y="104.6" width="38" height="139.4" rx="5" fill="#38bdf8" />
-          <text class="chart-val-strong" x="271" y="97" text-anchor="middle" fill="#f7f8f8" font-size="12" font-weight="700" font-family="Inter, PingFang SC, Microsoft YaHei, sans-serif">268</text>
-          <text class="chart-label-text" x="249" y="266" text-anchor="middle" fill="#e2e6ee" font-size="13" font-weight="600" font-family="Inter, PingFang SC, Microsoft YaHei, sans-serif">华南区</text>
-
-          <!-- 华北区: 180 / 195 -->
-          <rect class="chart-bar-base" x="338" y="150.4" width="38" height="93.6" rx="5" fill="#4b5578" />
-          <text class="chart-val-text" x="357" y="143" text-anchor="middle" fill="#a2a9b8" font-size="11" font-family="Inter, PingFang SC, Microsoft YaHei, sans-serif">180</text>
-          <rect class="chart-bar-accent" x="382" y="142.6" width="38" height="101.4" rx="5" fill="#5e6ad2" />
-          <text class="chart-val-strong" x="401" y="135" text-anchor="middle" fill="#f7f8f8" font-size="12" font-weight="700" font-family="Inter, PingFang SC, Microsoft YaHei, sans-serif">195</text>
-          <text class="chart-label-text" x="379" y="266" text-anchor="middle" fill="#e2e6ee" font-size="13" font-weight="600" font-family="Inter, PingFang SC, Microsoft YaHei, sans-serif">华北区</text>
-
-          <!-- 西南区: 125 / 162 -->
-          <rect class="chart-bar-base" x="468" y="179" width="38" height="65" rx="5" fill="#4b5578" />
-          <text class="chart-val-text" x="487" y="171" text-anchor="middle" fill="#a2a9b8" font-size="11" font-family="Inter, PingFang SC, Microsoft YaHei, sans-serif">125</text>
-          <rect class="chart-bar-success" x="512" y="159.8" width="38" height="84.2" rx="5" fill="#34d399" />
-          <text class="chart-val-strong" x="531" y="152" text-anchor="middle" fill="#f7f8f8" font-size="12" font-weight="700" font-family="Inter, PingFang SC, Microsoft YaHei, sans-serif">162</text>
-          <text class="chart-label-text" x="509" y="266" text-anchor="middle" fill="#e2e6ee" font-size="13" font-weight="600" font-family="Inter, PingFang SC, Microsoft YaHei, sans-serif">西南区</text>
-        </svg>
-      </div>
+  <div class="editorial-matrix">
+    <div class="editorial-matrix-head">
+      <div style="color: var(--slide-text-muted);">DIMENSION</div>
+      <div style="color: var(--slide-text-muted);">LEGACY &middot; 传统碎片流程</div>
+      <div style="color: var(--slide-accent);">MIZURISU &middot; 本地高定闭环</div>
     </div>
 
-    <div class="bento-card span-5">
-      <div class="card-title">Q3 三项关键行动</div>
-      <div class="action-list">
-        <div class="action-item">
-          <span class="action-index">01</span>
-          <div>
-            <div class="action-title">复制华南 +31% 增长模型</div>
-            <div class="action-desc">推动 API 中转网关向西南 SaaS 存量客户交叉渗透。</div>
-          </div>
-        </div>
-        <div class="action-item">
-          <span class="action-index">02</span>
-          <div>
-            <div class="action-title">夯实桌面端零配置体验</div>
-            <div class="action-desc">完善 Tauri 会话代理与本地目录挂载同步。</div>
-          </div>
-        </div>
-        <div class="action-item">
-          <span class="action-index">03</span>
-          <div>
-            <div class="action-title">打通数据到汇报全自动流</div>
-            <div class="action-desc">Excel 分析 → HTML 幻灯片 → 原生 PPTX 一键交付。</div>
-          </div>
-        </div>
-      </div>
+    <div class="editorial-matrix-row">
+      <div style="font-size: 15px; font-weight: 600; color: var(--slide-text);">数据计算</div>
+      <div class="matrix-dim">模型直接心算大表，汇总极易口径漂移</div>
+      <div class="matrix-pro"><span class="matrix-dot"></span><span>隔离 JS 沙箱多表核算，公式坐标直写</span></div>
+    </div>
+
+    <div class="editorial-matrix-row">
+      <div style="font-size: 15px; font-weight: 600; color: var(--slide-text);">文档修改</div>
+      <div class="matrix-dim">全量覆盖原文件，母版、公章与样式丢失</div>
+      <div class="matrix-pro"><span class="matrix-dot"></span><span>OOXML 保格式原地精修，支持快照回滚</span></div>
+    </div>
+
+    <div class="editorial-matrix-row">
+      <div style="font-size: 15px; font-weight: 600; color: var(--slide-text);">演示视觉</div>
+      <div class="matrix-dim">满屏圆角卡片堆砌，跨页同质且易溢出</div>
+      <div class="matrix-pro"><span class="matrix-dot"></span><span>出版级无框网格 + 8 类原型自动防溢出</span></div>
+    </div>
+
+    <div class="editorial-matrix-row">
+      <div style="font-size: 15px; font-weight: 600; color: var(--slide-text);">交付出口</div>
+      <div class="matrix-dim">静态图或纯网页导出，临场难以再编辑</div>
+      <div class="matrix-pro"><span class="matrix-dot"></span><span>支持双击改字、一键换肤与原生 PPTX</span></div>
     </div>
   </div>
 </div>
 
-<div class="slide-footer">
-  <span>Mizurisu Agent 2026 Q2 经营复盘 · 数据对齐 示例_季度销售数据.xlsx</span>
-  <span>04 / 04</span>
+<div class="running-footer">
+  <span>ARCHITECTURE COMPARISON MATRIX</span>
+  <span>05 / 06</span>
+</div>`,
+      },
+      {
+        title: "Q3 战略收束：克制而精准的交付",
+        archetype: "closing-minimal",
+        inverse: true,
+        notes:
+          "反色剧场收尾页：总结 Q3 三项核心落地动作（复制华南网关模型、夯实桌面本地挂载、全自动数据汇报闭环），留白收束。",
+        html: `
+<div class="closing-stage">
+  <div class="closing-top">
+    <span>FINALE &nbsp;&middot;&nbsp; Q3 EXECUTION MANDATE</span>
+    <span>06 / 06</span>
+  </div>
+
+  <div>
+    <h2 class="closing-quote">克制而精准的交付，<br />是智能办公的终局形态。</h2>
+    <p class="closing-sub">
+      Q3 全面聚焦高增速战区放量与端到端本地确定性，让每一组数据都可验证、每一页汇报都具备直接决策张力。
+    </p>
+  </div>
+
+  <div class="closing-footer">
+    <div class="closing-principles">
+      <div>
+        <div class="closing-principle-label">01 &middot; GROWTH</div>
+        <div class="closing-principle-val">复制华南 +31% API 网关模型</div>
+      </div>
+      <div>
+        <div class="closing-principle-label">02 &middot; DESKTOP</div>
+        <div class="closing-principle-val">夯实 Tauri 零配置本地挂载</div>
+      </div>
+      <div>
+        <div class="closing-principle-label">03 &middot; WORKFLOW</div>
+        <div class="closing-principle-val">Excel → 高定 Slides → PPTX 闭环</div>
+      </div>
+    </div>
+
+    <div class="closing-stamp" aria-hidden="true"></div>
+  </div>
 </div>`,
       },
     ],
