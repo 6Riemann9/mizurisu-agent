@@ -7,6 +7,7 @@ export * from "./word";
 export * from "./ppt";
 export * from "./pdf";
 export * from "./slides";
+export * from "./slides-blueprint";
 export { sanitizeSlideHtml, sanitizeSlideCss } from "./slides-sanitize";
 export * from "./export-bundle";
 export * from "./univer-bridge";

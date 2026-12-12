@@ -2,6 +2,7 @@ import type { AgentTool } from "@earendil-works/pi-agent-core";
 import { arr, bool, int, obj, oneOf, opt, str, unknown } from "@earendil-works/pi-schema";
 import {
   buildSlidesHtmlDocument,
+  compileSlideBlueprint,
   createExcelWorkbook,
   createPdfDocument,
   createPptPresentation,
@@ -22,6 +23,9 @@ import {
   type CellScalar,
   type PdfSection,
   type PptSlideInput,
+  type SlideArchetypeId,
+  type SlideBlueprint,
+  type SlidePageSpec,
   type SlideThemeId,
   type SlideValidationReport,
   type WordBlock,
@@ -193,10 +197,18 @@ const slidesCreateParams = obj({
           description: "是否启用高对比反色画布（常用于 closing-minimal 收尾页或关键转折页）",
         })
       ),
-      html: str({
-        description:
-          "本页 <section class=\"slide\"> 内部 HTML 片段（1280×720 画布，正文 <= 60 字；优先使用无框编辑部原子类 .cover-editorial / .statement-stage / .metric-strip / .chart-split / .editorial-matrix / .horizon-timeline / .closing-stage / .running-header / .running-footer 及可随主题联动的 .svg-* 内联矢量类）",
-      }),
+      blueprint: opt(
+        unknown({
+          description:
+            "【强烈推荐·零溢出省Token】声明式高定结构化蓝图对象（由引擎确定性编译为 1280×720 出版级 HTML+SVG，免手写坐标）。按 archetype 传对应数据：cover-editorial({title,kicker?,englishSubtitle?,lead?,meta?}) / statement-hero({quotePrefix?,quoteHighlight?,quoteSuffix?,quote?,note?}) / metric-strip({actionTitle,metrics:[{value,unit?,title,desc,highlight?}],insightText?}) / chart-spotlight({actionTitle,summary,points?,chart:{kind?:'bar'|'hbar',callout?,items:[{label,value,displayValue?,highlight?}]}}) / editorial-split({actionTitle,colHeaders?,rows:[{dimension,left,right}]}) / architecture-diagram({actionTitle,stages:[{code?,enLabel?,title,line1,line2?}],loop?,footnotes?}) / timeline-horizon({actionTitle,phases:[{tag?,title,points,highlight?}]}) / closing-minimal({quote,subtitle?,principles:[{label,value}]})。",
+        })
+      ),
+      html: opt(
+        str({
+          description:
+            "可选自由定制 HTML 片段（当已提供 blueprint 时可省略；需要自定义画布时再传，1280×720 禁黑名单 CSS）。",
+        })
+      ),
     }),
     { minItems: 1 }
   ),
@@ -226,6 +238,11 @@ const slidesUpdateSlideParams = obj({
     )
   ),
   inverse: opt(bool({ description: "是否切换反色画布（省略则保留原值）" })),
+  blueprint: opt(
+    unknown({
+      description: "可选：使用声明式高定蓝图对象重新编译该页（免手写 HTML/SVG）",
+    })
+  ),
   html: opt(str({ description: "更新后的本页内部 HTML 片段（省略则保留原 HTML）" })),
 });
 
@@ -345,6 +362,93 @@ function deriveExportOutputPath(sourcePath: string, format: "docx" | "pdf"): str
     return sourcePath.replace(/\.(md|mdx|markdown)$/i, `.${format}`);
   }
   return `${sourcePath}.${format}`;
+}
+
+const VALID_ARCHETYPES = new Set<SlideArchetypeId>([
+  "cover-editorial",
+  "statement-hero",
+  "metric-strip",
+  "chart-spotlight",
+  "editorial-split",
+  "architecture-diagram",
+  "timeline-horizon",
+  "closing-minimal",
+]);
+
+/**
+ * 将工具入参中的 blueprint 或手写 html 归一化为标准 SlidePageSpec。
+ */
+function resolveToolSlidePage(
+  input: {
+    title?: string;
+    notes?: string;
+    archetype?: string;
+    inverse?: boolean;
+    blueprint?: unknown;
+    html?: string;
+  },
+  slideIndex: number,
+  totalSlides: number
+): SlidePageSpec {
+  if (input.html && input.html.trim().length > 0) {
+    return {
+      title: input.title?.trim() || `第 ${slideIndex} 页`,
+      notes: input.notes,
+      ...(input.archetype ? { archetype: input.archetype } : {}),
+      ...(input.inverse !== undefined ? { inverse: input.inverse } : {}),
+      html: input.html,
+    };
+  }
+
+  if (input.blueprint && typeof input.blueprint === "object" && !Array.isArray(input.blueprint)) {
+    const raw = input.blueprint as Record<string, unknown>;
+    const archRaw = String(raw.archetype || input.archetype || "").trim() as SlideArchetypeId;
+    if (!VALID_ARCHETYPES.has(archRaw)) {
+      throw new Error(
+        `第 ${slideIndex} 页 blueprint 缺少合法 archetype（支持：${Array.from(VALID_ARCHETYPES).join(" / ")}）`
+      );
+    }
+
+    const fallbackTitle = input.title?.trim() || `第 ${slideIndex} 页`;
+    const merged: Record<string, unknown> = {
+      ...raw,
+      archetype: archRaw,
+      notes: input.notes ?? (typeof raw.notes === "string" ? raw.notes : undefined),
+    };
+    if (archRaw === "cover-editorial" && !merged.title) {
+      merged.title = fallbackTitle;
+    } else if (archRaw === "closing-minimal" && !merged.quote) {
+      merged.quote = fallbackTitle;
+    } else if (
+      archRaw === "statement-hero" &&
+      !merged.quote &&
+      !merged.quotePrefix &&
+      !merged.quoteHighlight
+    ) {
+      merged.quote = fallbackTitle;
+    } else if (
+      archRaw !== "cover-editorial" &&
+      archRaw !== "statement-hero" &&
+      archRaw !== "closing-minimal" &&
+      !merged.actionTitle
+    ) {
+      merged.actionTitle = fallbackTitle;
+    }
+
+    const compiled = compileSlideBlueprint(
+      merged as unknown as SlideBlueprint,
+      slideIndex,
+      totalSlides
+    );
+    return {
+      ...compiled,
+      ...(input.title?.trim() ? { title: input.title.trim() } : {}),
+      ...(input.inverse !== undefined ? { inverse: input.inverse } : {}),
+      ...(input.notes !== undefined ? { notes: input.notes } : {}),
+    };
+  }
+
+  throw new Error(`第 ${slideIndex} 页必须提供 blueprint（推荐）或 html 参数之一`);
 }
 
 function formatSlideValidationSummary(report: SlideValidationReport): string {
@@ -658,11 +762,15 @@ export function createOfficeTools(vfs: WorkspaceVFS): AgentTool[] {
     execute: async (_id, params) => {
       const targetPath = ensureSlidesHtmlPath(params.path);
       const theme = (params.theme ?? "swiss-editorial") as SlideThemeId;
+      const totalSlides = params.slides.length;
+      const compiledSlides = params.slides.map((s, idx) =>
+        resolveToolSlidePage(s, idx + 1, totalSlides)
+      );
       const html = buildSlidesHtmlDocument({
         title: params.title,
         theme,
         customCss: params.customCss,
-        slides: params.slides,
+        slides: compiledSlides,
       });
 
       const meta = await vfs.writeText(targetPath, html, {
@@ -728,19 +836,47 @@ export function createOfficeTools(vfs: WorkspaceVFS): AgentTool[] {
         params.notes === undefined &&
         params.archetype === undefined &&
         params.inverse === undefined &&
+        params.blueprint === undefined &&
         params.html === undefined
       ) {
-        throw new Error("请至少提供 title、notes、archetype、inverse 或 html 中的一项进行更新");
+        throw new Error(
+          "请至少提供 title、notes、archetype、inverse、blueprint 或 html 中的一项进行更新"
+        );
       }
 
       const prevHtml = await vfs.readText(params.path);
-      const nextHtml = updateSlideInHtmlDocument(prevHtml, params.slideIndex, {
+      let patch: Partial<SlidePageSpec> & { html?: string } = {
         ...(params.title !== undefined ? { title: params.title } : {}),
         ...(params.notes !== undefined ? { notes: params.notes } : {}),
         ...(params.archetype !== undefined ? { archetype: params.archetype } : {}),
         ...(params.inverse !== undefined ? { inverse: params.inverse } : {}),
         ...(params.html !== undefined ? { html: params.html } : {}),
-      });
+      };
+
+      if (params.blueprint !== undefined && params.html === undefined) {
+        const deck = parseSlidesHtmlDocument(prevHtml);
+        const existing = deck.slides[params.slideIndex - 1];
+        const compiled = resolveToolSlidePage(
+          {
+            title: params.title ?? existing?.title,
+            notes: params.notes ?? existing?.notes,
+            archetype: params.archetype ?? existing?.archetype,
+            inverse: params.inverse,
+            blueprint: params.blueprint,
+          },
+          params.slideIndex,
+          Math.max(1, deck.slides.length)
+        );
+        patch = {
+          title: compiled.title,
+          notes: compiled.notes,
+          archetype: compiled.archetype,
+          inverse: compiled.inverse,
+          html: compiled.html,
+        };
+      }
+
+      const nextHtml = updateSlideInHtmlDocument(prevHtml, params.slideIndex, patch);
 
       const meta = await vfs.writeText(params.path, nextHtml, {
         snapshotNote: `更新第 ${params.slideIndex} 页前快照`,

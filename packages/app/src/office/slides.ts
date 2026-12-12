@@ -1780,6 +1780,513 @@ export function switchSlidesHtmlTheme(
   });
 }
 
+/**
+ * 在指定页之后插入新幻灯片（afterSlideIndex 为 0 时插入到首页之前，越界时钳位到末尾）
+ */
+export function insertSlideInHtmlDocument(
+  html: string,
+  afterSlideIndex: number,
+  slide: SlidePageSpec
+): string {
+  const deck = parseSlidesHtmlDocument(html);
+  const clampedAfter = Math.max(0, Math.min(deck.slides.length, Math.floor(afterSlideIndex)));
+  const cleanSlide: SlidePageSpec = {
+    title: slide.title?.trim() || `第 ${clampedAfter + 1} 页`,
+    notes: slide.notes,
+    ...(slide.archetype?.trim() ? { archetype: slide.archetype.trim() } : {}),
+    ...(slide.inverse ? { inverse: true } : {}),
+    html: sanitizeSlideHtml(extractInnerSlideMarkup(slide.html || "")),
+  };
+  const nextSlides = [...deck.slides];
+  nextSlides.splice(clampedAfter, 0, cleanSlide);
+  return buildSlidesHtmlDocument({
+    ...deck,
+    slides: nextSlides,
+  });
+}
+
+/**
+ * 删除指定页（1-based），至少保留 1 页避免破坏文档结构
+ */
+export function deleteSlideInHtmlDocument(
+  html: string,
+  slideIndex: number
+): string {
+  const deck = parseSlidesHtmlDocument(html);
+  if (deck.slides.length <= 1) {
+    throw new Error("演示文稿至少保留 1 页幻灯片，无法删除最后一页");
+  }
+  if (!Number.isInteger(slideIndex) || slideIndex < 1 || slideIndex > deck.slides.length) {
+    throw new Error(
+      `幻灯片页码 ${slideIndex} 超出范围（共 ${deck.slides.length} 页，页码从 1 开始）`
+    );
+  }
+  const nextSlides = deck.slides.filter((_, idx) => idx !== slideIndex - 1);
+  return buildSlidesHtmlDocument({
+    ...deck,
+    slides: nextSlides,
+  });
+}
+
+/**
+ * 调整幻灯片顺序（1-based，将 fromIndex 移动到 toIndex）
+ */
+export function moveSlideInHtmlDocument(
+  html: string,
+  fromIndex: number,
+  toIndex: number
+): string {
+  const deck = parseSlidesHtmlDocument(html);
+  const count = deck.slides.length;
+  if (
+    !Number.isInteger(fromIndex) ||
+    !Number.isInteger(toIndex) ||
+    fromIndex < 1 ||
+    fromIndex > count ||
+    toIndex < 1 ||
+    toIndex > count
+  ) {
+    throw new Error(`页码范围无效（共 ${count} 页，页码从 1 开始）`);
+  }
+  if (fromIndex === toIndex) return buildSlidesHtmlDocument(deck);
+  const nextSlides = [...deck.slides];
+  const [moved] = nextSlides.splice(fromIndex - 1, 1);
+  nextSlides.splice(toIndex - 1, 0, moved);
+  return buildSlidesHtmlDocument({
+    ...deck,
+    slides: nextSlides,
+  });
+}
+
+/**
+ * 切换指定页的反色剧场画布状态（1-based）
+ */
+export function toggleSlideInverseInHtmlDocument(
+  html: string,
+  slideIndex: number
+): string {
+  const deck = parseSlidesHtmlDocument(html);
+  if (!Number.isInteger(slideIndex) || slideIndex < 1 || slideIndex > deck.slides.length) {
+    throw new Error(
+      `幻灯片页码 ${slideIndex} 超出范围（共 ${deck.slides.length} 页，页码从 1 开始）`
+    );
+  }
+  const target = deck.slides[slideIndex - 1];
+  return updateSlideInHtmlDocument(html, slideIndex, {
+    inverse: !target.inverse,
+  });
+}
+
+/**
+ * 生成零外部依赖、支持离线双击打开的独立高定演播 HTML 文件：
+ * 内置 16:9 精密自适应缩放、键盘翻页、5 套高定主题一键实时切换、演讲者备注抽屉与全屏放映。
+ */
+export function buildStandalonePresentationHtml(html: string): string {
+  const deck = parseSlidesHtmlDocument(html);
+  if (deck.slides.length === 0) {
+    throw new Error("幻灯片为空，无法导出独立演播 HTML");
+  }
+
+  const initialTheme = normalizeSlideThemeId(deck.theme);
+  const deckTitle = deck.title?.trim() || "未命名演示文稿";
+
+  // 打包全部 5 套高定主题样式，支持离线演播器一键实时无损换肤
+  const allThemesCss = SLIDE_THEMES.map((t) =>
+    stripClosingStyleTag(
+      getSlideThemeStyles(t.id).replace(
+        /\.mizurisu-slide-scope\b/g,
+        `.mizurisu-slide-scope[data-theme="${t.id}"]`
+      )
+    )
+  ).join("\n\n");
+
+  const customCss = stripClosingStyleTag(sanitizeSlideCss((deck.customCss || "").trim()));
+  const themesJson = JSON.stringify(
+    SLIDE_THEMES.map((t) => ({
+      id: t.id,
+      name: t.name,
+      isDark: t.isDark,
+      accentHex: t.accentHex,
+    }))
+  ).replace(/<\//g, "<\\/");
+
+  const slidesMarkup = deck.slides
+    .map((slide, idx) => {
+      const slideNum = idx + 1;
+      const slideTitle = slide.title?.trim() || `第 ${slideNum} 页`;
+      const slideClass = slide.inverse ? "slide slide-inverse" : "slide";
+      const activeCls = idx === 0 ? " is-active" : "";
+      const archetypeAttr = slide.archetype?.trim()
+        ? ` data-archetype="${escapeHtmlAttr(slide.archetype.trim())}"`
+        : "";
+      const notesAttr = ` data-notes="${escapeHtmlAttr(slide.notes || "")}"`;
+      const inner = sanitizeSlideHtml(extractInnerSlideMarkup(slide.html || ""));
+      return [
+        `        <section class="${slideClass}${activeCls}" data-slide-index="${slideNum}" data-title="${escapeHtmlAttr(slideTitle)}"${archetypeAttr}${notesAttr}>`,
+        inner,
+        `        </section>`,
+      ].join("\n");
+    })
+    .join("\n\n");
+
+  return `<!DOCTYPE html>
+<html lang="zh-CN" data-theme="${initialTheme}">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>${escapeHtmlText(deckTitle)} · Mizurisu 演播稿</title>
+  <style data-mizurisu-player>
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      font-family: "Inter", "SF Pro Text", "PingFang SC", "Microsoft YaHei UI", system-ui, sans-serif;
+      -webkit-font-smoothing: antialiased;
+    }
+    body[data-shell-dark="true"] {
+      background-color: #07080a;
+      color: #edeae4;
+      --bar-bg: rgba(20, 21, 25, 0.92);
+      --bar-border: rgba(255, 255, 255, 0.12);
+      --bar-muted: #93959e;
+      --btn-bg: rgba(255, 255, 255, 0.06);
+      --btn-hover: rgba(255, 255, 255, 0.12);
+    }
+    body[data-shell-dark="false"] {
+      background-color: #e9e4da;
+      color: #191816;
+      --bar-bg: rgba(249, 247, 242, 0.94);
+      --bar-border: rgba(22, 21, 19, 0.14);
+      --bar-muted: #6c675e;
+      --btn-bg: rgba(22, 21, 19, 0.05);
+      --btn-hover: rgba(22, 21, 19, 0.1);
+    }
+    #player-root {
+      width: 100vw;
+      height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 20px 24px 66px 24px;
+      position: relative;
+      user-select: none;
+    }
+    #stage-frame {
+      position: relative;
+      border-radius: 6px;
+      overflow: hidden;
+      box-shadow: 0 18px 56px rgba(0, 0, 0, 0.28);
+      border: 1px solid var(--bar-border);
+    }
+    #stage-scaler {
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 1280px;
+      height: 720px;
+      transform-origin: top left;
+      overflow: hidden;
+    }
+    #stage-scaler .slide {
+      position: absolute;
+      inset: 0;
+      display: none;
+    }
+    #stage-scaler .slide.is-active {
+      display: flex;
+    }
+    #notes-panel {
+      position: absolute;
+      left: 16px;
+      right: 16px;
+      bottom: 14px;
+      z-index: 30;
+      background: var(--bar-bg);
+      border: 1px solid var(--bar-border);
+      border-radius: 6px;
+      padding: 12px 16px;
+      display: none;
+      max-height: 36%;
+      overflow-y: auto;
+      user-select: text;
+    }
+    #notes-panel.is-open { display: block; }
+    #notes-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 6px;
+      font-size: 11px;
+      letter-spacing: 0.08em;
+      font-family: "JetBrains Mono", "Consolas", monospace;
+      color: var(--bar-muted);
+    }
+    #notes-body {
+      margin: 0;
+      font-size: 13px;
+      line-height: 1.65;
+      white-space: pre-wrap;
+    }
+    #player-bar {
+      position: fixed;
+      left: 24px;
+      right: 24px;
+      bottom: 14px;
+      height: 40px;
+      padding: 0 12px;
+      border-radius: 6px;
+      background: var(--bar-bg);
+      border: 1px solid var(--bar-border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      font-size: 12px;
+    }
+    .bar-group {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      min-width: 0;
+    }
+    .p-btn {
+      height: 26px;
+      padding: 0 9px;
+      border-radius: 4px;
+      border: 1px solid var(--bar-border);
+      background: var(--btn-bg);
+      color: inherit;
+      font-size: 12px;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      white-space: nowrap;
+    }
+    .p-btn:hover { background: var(--btn-hover); }
+    .p-btn:disabled { opacity: 0.35; cursor: not-allowed; }
+    .p-mono {
+      font-family: "JetBrains Mono", "SF Mono", "Consolas", monospace;
+      font-variant-numeric: tabular-nums;
+      color: var(--bar-muted);
+    }
+    #ticks {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      margin-left: 4px;
+    }
+    .tick {
+      width: 14px;
+      height: 4px;
+      border-radius: 2px;
+      border: 0;
+      padding: 0;
+      cursor: pointer;
+      background: currentColor;
+      opacity: 0.22;
+      transition: width 150ms ease, opacity 150ms ease;
+    }
+    .tick.is-current {
+      width: 24px;
+      opacity: 0.92;
+    }
+    #meta-title {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      max-width: 38vw;
+      font-size: 12px;
+      color: var(--bar-muted);
+    }
+    @media (max-width: 720px) {
+      #ticks, #meta-title { display: none; }
+    }
+  </style>
+  <style data-mizurisu-themes>
+${allThemesCss}
+  </style>
+  <style data-mizurisu-custom>
+${customCss}
+  </style>
+</head>
+<body data-shell-dark="${SLIDE_THEMES.find((t) => t.id === initialTheme)?.isDark ? "true" : "false"}">
+  <div id="player-root">
+    <div id="stage-frame">
+      <div id="stage-scaler" class="mizurisu-slide-scope" data-theme="${initialTheme}">
+${slidesMarkup}
+      </div>
+      <div id="notes-panel" role="dialog" aria-label="演讲者备注">
+        <div id="notes-head">
+          <span id="notes-title">SPEAKER NOTES</span>
+          <button id="btn-notes-close" type="button" class="p-btn" style="height: 20px; padding: 0 6px; font-size: 11px;">关闭</button>
+        </div>
+        <p id="notes-body"></p>
+      </div>
+    </div>
+
+    <div id="player-bar">
+      <div class="bar-group">
+        <button id="btn-prev" type="button" class="p-btn" aria-label="上一页" title="上一页 (←)">←</button>
+        <button id="btn-next" type="button" class="p-btn" aria-label="下一页" title="下一页 (→)">→</button>
+        <span id="page-num" class="p-mono" style="padding: 0 4px;">01 / ${String(deck.slides.length).padStart(2, "0")}</span>
+        <div id="ticks" aria-label="页码刻度"></div>
+      </div>
+
+      <div id="meta-title" class="p-mono"></div>
+
+      <div class="bar-group">
+        <button id="btn-theme" type="button" class="p-btn" title="切换高定主题 (T)">主题</button>
+        <button id="btn-notes" type="button" class="p-btn" title="开关演讲者备注 (N)">备注</button>
+        <button id="btn-fs" type="button" class="p-btn" title="全屏放映 (F)">全屏</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      var themes = ${themesJson};
+      var root = document.getElementById("player-root");
+      var frame = document.getElementById("stage-frame");
+      var scaler = document.getElementById("stage-scaler");
+      var slides = Array.prototype.slice.call(scaler.querySelectorAll("section.slide"));
+      var total = slides.length;
+      var current = 0;
+      var themeIdx = Math.max(0, themes.findIndex(function (t) { return t.id === scaler.getAttribute("data-theme"); }));
+      var notesOpen = false;
+
+      var btnPrev = document.getElementById("btn-prev");
+      var btnNext = document.getElementById("btn-next");
+      var btnTheme = document.getElementById("btn-theme");
+      var btnNotes = document.getElementById("btn-notes");
+      var btnNotesClose = document.getElementById("btn-notes-close");
+      var btnFs = document.getElementById("btn-fs");
+      var pageNum = document.getElementById("page-num");
+      var metaTitle = document.getElementById("meta-title");
+      var ticksEl = document.getElementById("ticks");
+      var notesPanel = document.getElementById("notes-panel");
+      var notesTitle = document.getElementById("notes-title");
+      var notesBody = document.getElementById("notes-body");
+
+      var ticks = slides.map(function (_, idx) {
+        var b = document.createElement("button");
+        b.type = "button";
+        b.className = "tick";
+        b.setAttribute("aria-label", "第 " + (idx + 1) + " 页");
+        b.addEventListener("click", function () { goTo(idx); });
+        ticksEl.appendChild(b);
+        return b;
+      });
+
+      function layoutStage() {
+        var availW = Math.max(320, window.innerWidth - 48);
+        var availH = Math.max(200, window.innerHeight - 92);
+        var scale = Math.min(availW / 1280, availH / 720);
+        frame.style.width = Math.round(1280 * scale) + "px";
+        frame.style.height = Math.round(720 * scale) + "px";
+        scaler.style.transform = "scale(" + scale + ")";
+      }
+
+      function applyTheme() {
+        var meta = themes[themeIdx] || themes[0];
+        scaler.setAttribute("data-theme", meta.id);
+        document.documentElement.setAttribute("data-theme", meta.id);
+        document.body.setAttribute("data-shell-dark", meta.isDark ? "true" : "false");
+        btnTheme.textContent = meta.name;
+      }
+
+      function render() {
+        slides.forEach(function (el, idx) {
+          el.classList.toggle("is-active", idx === current);
+        });
+        ticks.forEach(function (t, idx) {
+          t.classList.toggle("is-current", idx === current);
+        });
+        var s = slides[current];
+        var num = String(current + 1).padStart(2, "0");
+        var all = String(total).padStart(2, "0");
+        var arch = s.getAttribute("data-archetype") || "";
+        var title = s.getAttribute("data-title") || "";
+        var note = s.getAttribute("data-notes") || "本页暂无演讲者备注";
+        pageNum.textContent = num + " / " + all;
+        metaTitle.textContent = arch ? (num + " · " + arch + " · " + title) : (num + " · " + title);
+        notesTitle.textContent = "P" + num + (arch ? " · " + arch : "") + " · 演讲者备注";
+        notesBody.textContent = note;
+        btnPrev.disabled = current === 0;
+        btnNext.disabled = current === total - 1;
+      }
+
+      function goTo(idx) {
+        var next = Math.max(0, Math.min(total - 1, idx));
+        if (next !== current) {
+          current = next;
+          render();
+        }
+      }
+
+      function toggleNotes(force) {
+        notesOpen = typeof force === "boolean" ? force : !notesOpen;
+        notesPanel.classList.toggle("is-open", notesOpen);
+      }
+
+      function cycleTheme() {
+        themeIdx = (themeIdx + 1) % themes.length;
+        applyTheme();
+      }
+
+      function toggleFullscreen() {
+        try {
+          if (!document.fullscreenElement && root.requestFullscreen) {
+            root.requestFullscreen().catch(function () {});
+          } else if (document.fullscreenElement && document.exitFullscreen) {
+            document.exitFullscreen().catch(function () {});
+          }
+        } catch (e) {}
+      }
+
+      btnPrev.addEventListener("click", function () { goTo(current - 1); });
+      btnNext.addEventListener("click", function () { goTo(current + 1); });
+      btnTheme.addEventListener("click", cycleTheme);
+      btnNotes.addEventListener("click", function () { toggleNotes(); });
+      btnNotesClose.addEventListener("click", function () { toggleNotes(false); });
+      btnFs.addEventListener("click", toggleFullscreen);
+
+      window.addEventListener("keydown", function (e) {
+        if (e.metaKey || e.ctrlKey || e.altKey) return;
+        if (e.key === "ArrowRight" || e.key === "PageDown" || e.key === " ") {
+          e.preventDefault(); goTo(current + 1);
+        } else if (e.key === "ArrowLeft" || e.key === "PageUp") {
+          e.preventDefault(); goTo(current - 1);
+        } else if (e.key === "Home") {
+          e.preventDefault(); goTo(0);
+        } else if (e.key === "End") {
+          e.preventDefault(); goTo(total - 1);
+        } else if (e.key === "t" || e.key === "T") {
+          e.preventDefault(); cycleTheme();
+        } else if (e.key === "n" || e.key === "N") {
+          e.preventDefault(); toggleNotes();
+        } else if (e.key === "f" || e.key === "F") {
+          e.preventDefault(); toggleFullscreen();
+        } else if (e.key === "Escape" && notesOpen) {
+          toggleNotes(false);
+        }
+      });
+
+      window.addEventListener("resize", layoutStage);
+      document.addEventListener("fullscreenchange", function () { setTimeout(layoutStage, 40); });
+      applyTheme();
+      render();
+      layoutStage();
+    })();
+  </script>
+</body>
+</html>`;
+}
+
 interface CssBlacklistRule {
   code: string;
   pattern: RegExp;

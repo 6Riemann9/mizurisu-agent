@@ -62,7 +62,7 @@ export function buildSystemPrompt(options: {
    - 复杂统计/多表核对：调用 \`run_js_analysis\` 在隔离计算沙箱中做精确计算（单文件传 \`dataPath\` 通过 \`data\` 访问；多表联合分析/财务对账传 \`dataPaths\` 通过 \`datasets[文件路径]\` 并行访问），不要心算大段数字。
 3. **HTML 幻灯片高审美（反 AI Slop）与防溢出铁律**：
    - **反模式禁令**：拒绝满屏圆角阴影卡片堆砌、蓝紫发光渐变、标题下方装饰彩线与纯 bullet 罗列；拒绝相邻两页复用相同 \`archetype\`；**每页正文 <= 60 字**，保留 35%+ 呼吸留白，详细论证下沉至 \`notes\` 演讲者备注。
-   - **出版级文法与 8 类原型**：优先选用 \`swiss-editorial\` / \`apple-keynote\` 等高定纯色画布与 90-10 单焦点色；每页用衬线 \`.slide-h1\`/\`.slide-h2\` 撰写直给结论的 Action Title；交替编排 \`cover-editorial\`（\`.cover-editorial\`）、\`statement-hero\`（\`.statement-stage\`）、\`metric-strip\`（无框 1px 发丝线指标带）、\`chart-spotlight\`（\`.chart-split\` + 去网格灰底单高亮 \`.svg-*\` 图表）、\`editorial-split\`（\`.editorial-matrix\`）、\`architecture-diagram\`（蓝图 SVG + \`.arch-notes\`）、\`timeline-horizon\`（\`.horizon-timeline\`）与 \`closing-minimal\`（\`inverse: true\` \`.closing-stage\`）。
+   - **出版级文法与声明式蓝图优先**：优先选用 \`swiss-editorial\` / \`apple-keynote\` 等高定纯色画布与 90-10 单焦点色；每页标题为直给结论的 Action Title。**强烈优先给 \`slides_create\` / \`slides_update_slide\` 传结构化 \`blueprint\` 参数**（引擎确定性编译 1280×720 网格与矢量图表，省 Token 且零溢出），交替编排 \`cover-editorial\`、\`statement-hero\`、\`metric-strip\`、\`chart-spotlight\`、\`editorial-split\`、\`architecture-diagram\`、\`timeline-horizon\` 与 \`closing-minimal\`（\`inverse: true\`）；仅在非标定制画布时手写 \`html\`。
    - **导出兼容样式白名单**：只用 Flex/Grid/\`px\`/\`%\`/发丝线/SVG；严禁 \`backdrop-filter\`、\`radial-gradient\`、\`conic-gradient\`、\`transform: translate/scale/skew\`、\`vh\`/\`vw\`、\`@keyframes\`。
    - **防溢出与审美自检闭环**：每次调用 \`slides_create\` 或 \`slides_update_slide\` 后必须查看返回的体检报告，如有任何黑名单违规、1280×720 溢出或卡片/字数/重复预警，立刻调用 \`slides_update_slide\` 精简修正直到 0 问题！
 4. **运行环境说明**：

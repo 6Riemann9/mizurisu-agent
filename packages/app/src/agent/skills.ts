@@ -35,7 +35,7 @@ export const BUILTIN_SKILLS: SkillTemplate[] = [
       "1) 反模式红线：严禁每页堆砌圆角阴影卡片（去 Card-itis）；严禁蓝紫发光渐变、标题下彩条与无意义小图标；严禁名词标签式标题与满页 bullet 列表；严禁连续两页使用相同 `archetype`。",
       "2) 色彩与留白（90-10 铁律）：优先选用 `swiss-editorial`（瑞士暖纸）或 `apple-keynote`（Keynote 极夜）高定画布；90% 空间为暖纸/石墨纯色+发丝线，唯一焦点色严格控制在 < 10%；每页保留 35%–45%（断言页 > 60%）呼吸留白，单页屏幕正文 <= 60 字，将详细论据下沉至 `notes` 演讲者备注。",
       "3) 排版与麦肯锡标题：采用衬线大标题（`.slide-h1`/`.slide-h2` + `.font-editorial`）配合无衬线正文与等宽数字（`.font-code`），构建 4–6 倍尺度反差；每页标题必须是单句直给结论的麦肯锡 Action Title（翻页即懂全篇）。",
-      "4) 8 类零重复原型编排：通过每页 `archetype` 交替节奏——`cover-editorial`（`.cover-editorial` 7:5 出版封面）、`statement-hero`（`.statement-stage` 巨字断言）、`metric-strip`（`.metric-strip` 无框 1px 发丝线指标带）、`chart-spotlight`（`.chart-split` + 去网格灰底单高亮 `.svg-accent`/`.svg-bar-muted` 矢量图）、`editorial-split`（`.editorial-matrix` 无框对照表）、`architecture-diagram`（瑞士网格蓝图 SVG + `.arch-notes`）、`timeline-horizon`（`.horizon-timeline` 地平线渐进路线图）、`closing-minimal`（`inverse: true` `.closing-stage` 反色终页）。",
+      "4) 确定性蓝图优先与 8 类原型编排：**强烈优先直接传 `blueprint` 结构化对象**（免手写复杂 HTML/SVG 坐标、节省 70% Token、确定性零溢出），仅在高度定制时再写 `html`。通过 `archetype` 交替节奏——`cover-editorial`（7:5 出版封面）、`statement-hero`（60%+ 留白断言）、`metric-strip`（无框发丝线指标带）、`chart-spotlight`（4:8 麦肯锡灰底单高亮 `bar`/`hbar` 矢量图）、`editorial-split`（无框对比矩阵）、`architecture-diagram`（瑞士网格蓝图+唯一高亮闭环）、`timeline-horizon`（地平线渐进路线图）、`closing-minimal`（`inverse: true` 反色收尾页）。",
       "5) 导出兼容样式白名单：仅使用 Flex / Grid / `px` / `%` / 1px 发丝线 / SVG（图元优先用 `.svg-*` 语义类以支持换肤）；严禁 `backdrop-filter`、`radial-gradient`、`conic-gradient`、`transform: translate/scale/skew`、`vh`/`vw`、`@keyframes`。",
       "6) 自检闭环：每次调用 `slides_create` 或 `slides_update_slide` 后检查体检报告，若有任意报错或溢出/卡片/字数/重复版式预警，立即调用 `slides_update_slide` 精简修复至 0 issues！",
     ].join("\n"),
