@@ -1,29 +1,44 @@
 import {
+  ArrowDown,
+  ArrowUp,
   Check,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
   ChevronUp,
+  Contrast,
   Download,
   Loader2,
   Maximize2,
   Minimize2,
+  MonitorPlay,
   Pencil,
+  Plus,
   Save,
   StickyNote,
+  Trash2,
   X,
 } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
+  SLIDE_ARCHETYPE_PRESETS,
   SLIDE_THEMES,
+  buildStandalonePresentationHtml,
+  compileSlideBlueprint,
+  createDefaultBlueprintForArchetype,
+  deleteSlideInHtmlDocument,
   exportHtmlSlidesToPptxBytes,
   getSlideThemeStyles,
+  insertSlideInHtmlDocument,
+  moveSlideInHtmlDocument,
   parseSlidesHtmlDocument,
   sanitizeSlideCss,
   sanitizeSlideHtml,
   switchSlidesHtmlTheme,
+  toggleSlideInverseInHtmlDocument,
   updateSlideInHtmlDocument,
   validateSlidesHtml,
+  type SlideArchetypeId,
   type SlideThemeId,
   type SlideValidationReport,
 } from "../../office";
@@ -45,6 +60,14 @@ function buildPptxPaths(slidesPath: string): { pptxPath: string; pptxFilename: s
   const pptxPath = `${clean || "presentation"}.pptx`;
   const pptxFilename = pptxPath.split("/").pop() || "presentation.pptx";
   return { pptxPath, pptxFilename };
+}
+
+function buildStandaloneHtmlFilename(slidesPath: string): string {
+  const clean = slidesPath
+    .replace(/\.(slides|deck)\.html$/i, "")
+    .replace(/\.html?$/i, "");
+  const base = (clean.split("/").pop() || "presentation").trim() || "presentation";
+  return `${base}_演播版.html`;
 }
 
 const useIsomorphicLayoutEffect =
@@ -104,15 +127,18 @@ export function SlidesViewer({
 
   const [issuesOpen, setIssuesOpen] = useState(false);
   const [themeMenuOpen, setThemeMenuOpen] = useState(false);
+  const [insertMenuOpen, setInsertMenuOpen] = useState(false);
   const [themeSwitching, setThemeSwitching] = useState(false);
 
   const [exporting, setExporting] = useState(false);
   const [exportDone, setExportDone] = useState(false);
+  const [htmlExportDone, setHtmlExportDone] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
 
   const [sourceDraft, setSourceDraft] = useState(htmlText);
   const [sourceDirty, setSourceDirty] = useState(false);
   const [sourceSaving, setSourceSaving] = useState(false);
+  const [notesDraft, setNotesDraft] = useState("");
 
   const [validation, setValidation] = useState<SlideValidationReport>(() => ({
     ok: true,
@@ -126,8 +152,10 @@ export function SlidesViewer({
   const slideSectionRef = useRef<HTMLElement>(null);
   const issuesRef = useRef<HTMLDivElement>(null);
   const themeMenuRef = useRef<HTMLDivElement>(null);
+  const insertMenuRef = useRef<HTMLDivElement>(null);
   const thumbRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const exportDoneTimerRef = useRef<number | null>(null);
+  const htmlExportDoneTimerRef = useRef<number | null>(null);
 
   const totalSlides = deck.slides.length;
   const currentSlide = deck.slides[currentIdx];
@@ -143,11 +171,18 @@ export function SlidesViewer({
     setIsFullscreen(false);
     setIssuesOpen(false);
     setThemeMenuOpen(false);
+    setInsertMenuOpen(false);
     setActionError(null);
     setExportDone(false);
+    setHtmlExportDone(false);
     setSourceDraft(htmlText);
     setSourceDirty(false);
   }, [path]);
+
+  // 当前页变化或文档内容外部更新时同步备注编辑草稿
+  useEffect(() => {
+    setNotesDraft(currentSlide?.notes || "");
+  }, [currentIdx, currentSlide?.notes, path]);
 
   // 外部更新（如 Agent 修改或主题切换）同步源码草稿
   useEffect(() => {
@@ -189,12 +224,15 @@ export function SlidesViewer({
       if (exportDoneTimerRef.current !== null) {
         window.clearTimeout(exportDoneTimerRef.current);
       }
+      if (htmlExportDoneTimerRef.current !== null) {
+        window.clearTimeout(htmlExportDoneTimerRef.current);
+      }
     };
   }, []);
 
   // 外部点击与 Esc 关闭悬浮面板
   useEffect(() => {
-    if (!issuesOpen && !themeMenuOpen) return;
+    if (!issuesOpen && !themeMenuOpen && !insertMenuOpen) return;
     const handleMouseDown = (e: MouseEvent) => {
       const target = e.target as Node;
       if (issuesOpen && issuesRef.current && !issuesRef.current.contains(target)) {
@@ -203,11 +241,15 @@ export function SlidesViewer({
       if (themeMenuOpen && themeMenuRef.current && !themeMenuRef.current.contains(target)) {
         setThemeMenuOpen(false);
       }
+      if (insertMenuOpen && insertMenuRef.current && !insertMenuRef.current.contains(target)) {
+        setInsertMenuOpen(false);
+      }
     };
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         setIssuesOpen(false);
         setThemeMenuOpen(false);
+        setInsertMenuOpen(false);
       }
     };
     document.addEventListener("mousedown", handleMouseDown);
@@ -216,7 +258,7 @@ export function SlidesViewer({
       document.removeEventListener("mousedown", handleMouseDown);
       document.removeEventListener("keydown", handleKeyDown);
     };
-  }, [issuesOpen, themeMenuOpen]);
+  }, [issuesOpen, themeMenuOpen, insertMenuOpen]);
 
   // 同步当前幻灯片 DOM 内容（处于 inline 编辑时不覆盖用户光标与选区，并强制经安全清洗）
   useEffect(() => {
@@ -417,7 +459,135 @@ export function SlidesViewer({
     }
   };
 
+  const handleExportStandaloneHtml = async () => {
+    if (totalSlides === 0) return;
+    setActionError(null);
+    try {
+      let latestHtml = htmlText;
+      if (isEditingSlide && slideSectionRef.current) {
+        latestHtml = await commitInlineSlideEdit(slideSectionRef.current.innerHTML);
+      } else if (viewMode === "source" && sourceDirty) {
+        await workspaceVfs.writeText(path, sourceDraft, {
+          snapshotNote: "导出演播 HTML 前同步源码修改",
+        });
+        setSourceDirty(false);
+        latestHtml = sourceDraft;
+      }
+      const standaloneHtml = buildStandalonePresentationHtml(latestHtml);
+      const outBytes = new TextEncoder().encode(standaloneHtml);
+      const filename = buildStandaloneHtmlFilename(path);
+      await getPlatformAdapter().exportFile(filename, outBytes, "text/html;charset=utf-8");
+      setHtmlExportDone(true);
+      if (htmlExportDoneTimerRef.current !== null) {
+        window.clearTimeout(htmlExportDoneTimerRef.current);
+      }
+      htmlExportDoneTimerRef.current = window.setTimeout(() => {
+        setHtmlExportDone(false);
+      }, 2200);
+    } catch (err) {
+      setActionError(`导出独立演播 HTML 失败：${err instanceof Error ? err.message : String(err)}`);
+    }
+  };
+
+  const commitNotesEdit = useCallback(async () => {
+    const slide = deck.slides[currentIdx];
+    if (!slide) return;
+    const normalized = notesDraft.trim();
+    const prevNormalized = (slide.notes || "").trim();
+    if (normalized === prevNormalized) return;
+    try {
+      setActionError(null);
+      const nextDoc = updateSlideInHtmlDocument(htmlText, currentIdx + 1, {
+        notes: normalized,
+      });
+      await workspaceVfs.writeText(path, nextDoc, {
+        snapshotNote: `更新第 ${currentIdx + 1} 页演讲者备注`,
+      });
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : String(err));
+    }
+  }, [currentIdx, deck.slides, htmlText, notesDraft, path]);
+
+  const handleInsertArchetypeSlide = async (archetype: SlideArchetypeId) => {
+    setInsertMenuOpen(false);
+    setActionError(null);
+    try {
+      const baseHtml =
+        isEditingSlide && slideSectionRef.current
+          ? await commitInlineSlideEdit(slideSectionRef.current.innerHTML)
+          : htmlText;
+      const insertAfter = totalSlides > 0 ? currentIdx + 1 : 0;
+      const newPageNum = insertAfter + 1;
+      const nextTotal = totalSlides + 1;
+      const bp = createDefaultBlueprintForArchetype(archetype, deck.title);
+      const compiled = compileSlideBlueprint(bp, newPageNum, nextTotal);
+      const nextDoc = insertSlideInHtmlDocument(baseHtml, insertAfter, compiled);
+      await workspaceVfs.writeText(path, nextDoc, {
+        snapshotNote: `插入高定原型页 (${archetype})`,
+      });
+      setCurrentIdx(insertAfter);
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : String(err));
+    }
+  };
+
+  const handleMoveSlide = async (delta: -1 | 1) => {
+    const targetIdx = currentIdx + delta;
+    if (targetIdx < 0 || targetIdx >= totalSlides) return;
+    setActionError(null);
+    try {
+      const baseHtml =
+        isEditingSlide && slideSectionRef.current
+          ? await commitInlineSlideEdit(slideSectionRef.current.innerHTML)
+          : htmlText;
+      const nextDoc = moveSlideInHtmlDocument(baseHtml, currentIdx + 1, targetIdx + 1);
+      await workspaceVfs.writeText(path, nextDoc, {
+        snapshotNote: `移动幻灯片：第 ${currentIdx + 1} 页 → 第 ${targetIdx + 1} 页`,
+      });
+      setCurrentIdx(targetIdx);
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : String(err));
+    }
+  };
+
+  const handleToggleInverse = async () => {
+    if (totalSlides === 0) return;
+    setActionError(null);
+    try {
+      const baseHtml =
+        isEditingSlide && slideSectionRef.current
+          ? await commitInlineSlideEdit(slideSectionRef.current.innerHTML)
+          : htmlText;
+      const nextDoc = toggleSlideInverseInHtmlDocument(baseHtml, currentIdx + 1);
+      await workspaceVfs.writeText(path, nextDoc, {
+        snapshotNote: `切换第 ${currentIdx + 1} 页反色画布`,
+      });
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : String(err));
+    }
+  };
+
+  const handleDeleteCurrentSlide = async () => {
+    if (totalSlides <= 1) return;
+    setActionError(null);
+    try {
+      const baseHtml =
+        isEditingSlide && slideSectionRef.current
+          ? await commitInlineSlideEdit(slideSectionRef.current.innerHTML)
+          : htmlText;
+      const nextDoc = deleteSlideInHtmlDocument(baseHtml, currentIdx + 1);
+      await workspaceVfs.writeText(path, nextDoc, {
+        snapshotNote: `删除第 ${currentIdx + 1} 页幻灯片`,
+      });
+      setCurrentIdx((prev) => Math.max(0, Math.min(prev, totalSlides - 2)));
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : String(err));
+    }
+  };
+
   const issueCount = validation.issues.length;
+  const errorCount = validation.issues.filter((i) => i.severity === "error").length;
+  const warningCount = issueCount - errorCount;
   const issuePagesSet = useMemo(() => {
     const set = new Set<number>();
     for (const issue of validation.issues) {
@@ -500,11 +670,17 @@ export function SlidesViewer({
                 className={`w-1.5 h-1.5 rounded-full shrink-0 ${
                   issueCount === 0
                     ? "bg-[var(--status-success)]"
-                    : "bg-[var(--status-warning)]"
+                    : errorCount > 0
+                      ? "bg-[var(--status-danger)]"
+                      : "bg-[var(--status-warning)]"
                 }`}
               />
               <span className="tabular-nums">
-                {issueCount === 0 ? "0 溢出" : `${issueCount} 处体检`}
+                {issueCount === 0
+                  ? "0 溢出"
+                  : errorCount > 0
+                    ? `${issueCount} 处体检`
+                    : `${warningCount} 处审美建议`}
               </span>
             </button>
 
@@ -709,6 +885,22 @@ export function SlidesViewer({
             <span>{exporting ? "导出中…" : exportDone ? "已导出" : "导出 PPTX"}</span>
           </button>
 
+          {/* 导出独立离线可放映 HTML */}
+          <button
+            type="button"
+            disabled={totalSlides === 0}
+            onClick={() => void handleExportStandaloneHtml()}
+            className="w-6 h-6 inline-flex items-center justify-center rounded-[4px] border border-[var(--border-hairline)] bg-[var(--bg-surface)] hover:bg-[var(--bg-hover)] hover:border-[var(--border-strong)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] disabled:opacity-35 transition-colors cursor-pointer shrink-0"
+            title="导出独立可放映 HTML（离线自带 5 套主题切换、键盘翻页与备注抽屉）"
+            aria-label="导出独立演播 HTML"
+          >
+            {htmlExportDone ? (
+              <Check className="w-3.5 h-3.5 text-[var(--status-success)]" />
+            ) : (
+              <MonitorPlay className="w-3.5 h-3.5" />
+            )}
+          </button>
+
           {/* 全屏放映 */}
           <button
             type="button"
@@ -823,10 +1015,12 @@ export function SlidesViewer({
               <style>{scopedCss}</style>
               <section
                 ref={slideSectionRef}
-                className="slide outline-none"
+                className={currentSlide?.inverse ? "slide slide-inverse outline-none" : "slide outline-none"}
                 data-slide-index={currentIdx + 1}
                 data-title={currentSlide?.title || ""}
                 data-notes={currentSlide?.notes || ""}
+                data-archetype={currentSlide?.archetype || ""}
+                data-inverse={currentSlide?.inverse ? "true" : undefined}
                 contentEditable={isEditingSlide}
                 suppressContentEditableWarning
                 style={{
@@ -908,8 +1102,10 @@ export function SlidesViewer({
                       }}
                     >
                       <section
-                        className="slide"
+                        className={slide.inverse ? "slide slide-inverse" : "slide"}
                         data-slide-index={idx + 1}
+                        data-archetype={slide.archetype || ""}
+                        data-inverse={slide.inverse ? "true" : undefined}
                         style={{
                           width: SLIDE_WIDTH,
                           height: SLIDE_HEIGHT,
@@ -939,35 +1135,155 @@ export function SlidesViewer({
               })}
             </div>
 
-            {/* 简洁可折叠演讲者备注栏 */}
+            {/* 简洁可折叠演讲者备注栏 + 页面微编排工具条 */}
             <div className="border-t border-[var(--border-hairline)]">
-              <button
-                type="button"
-                onClick={() => setNotesOpen((v) => !v)}
-                className="w-full h-7 px-3 flex items-center justify-between gap-2 bg-[var(--bg-sidebar)] hover:bg-[var(--bg-hover)] text-[11px] transition-colors cursor-pointer select-none"
-              >
-                <div className="flex items-center gap-2 min-w-0">
+              <div className="w-full h-7 px-3 flex items-center justify-between gap-2 bg-[var(--bg-sidebar)] text-[11px] select-none">
+                <button
+                  type="button"
+                  onClick={() => setNotesOpen((v) => !v)}
+                  className="flex items-center gap-2 min-w-0 flex-1 text-left cursor-pointer hover:text-[var(--text-primary)] transition-colors"
+                >
                   <StickyNote className="w-3 h-3 text-[var(--text-muted)] shrink-0" />
                   <span className="font-medium text-[var(--text-secondary)] shrink-0">
                     演讲者备注
                   </span>
+                  {currentSlide?.archetype && (
+                    <span className="px-1.5 py-0.5 rounded bg-[var(--bg-surface)] border border-[var(--border-hairline)] font-mono text-[10px] text-[var(--text-muted)] shrink-0">
+                      {currentSlide.archetype}
+                    </span>
+                  )}
                   {!notesOpen && currentSlide?.notes && (
                     <span className="text-[var(--text-muted)] truncate">
                       {currentSlide.notes}
                     </span>
                   )}
+                </button>
+
+                {/* 页级编排动作组：插入高定原型 / 上移 / 下移 / 反色 / 删除 / 折叠 */}
+                <div className="flex items-center gap-1 shrink-0">
+                  <div className="relative" ref={insertMenuRef}>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setInsertMenuOpen((v) => !v);
+                        setThemeMenuOpen(false);
+                        setIssuesOpen(false);
+                      }}
+                      className="h-5 inline-flex items-center gap-0.5 px-1.5 rounded border border-[var(--border-hairline)] bg-[var(--bg-surface)] hover:bg-[var(--bg-hover)] text-[10.5px] text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors cursor-pointer"
+                      title="在当前页之后插入高定出版级原型页"
+                      aria-label="插入高定原型页"
+                    >
+                      <Plus className="w-3 h-3" />
+                      <span>新页</span>
+                    </button>
+
+                    {insertMenuOpen && (
+                      <div className="absolute right-0 bottom-7 w-64 max-w-[calc(100vw-2rem)] rounded-lg border border-[var(--border-strong)] bg-[var(--bg-elevated)] shadow-xl z-40 overflow-hidden py-1">
+                        <div className="px-3 py-1.5 border-b border-[var(--border-hairline)] text-[10px] font-mono uppercase tracking-wider text-[var(--text-muted)]">
+                          插入高定原型页（8 类零溢出）
+                        </div>
+                        <div className="max-h-64 overflow-y-auto py-0.5">
+                          {SLIDE_ARCHETYPE_PRESETS.map((preset) => (
+                            <button
+                              key={preset.id}
+                              type="button"
+                              onClick={() => void handleInsertArchetypeSlide(preset.id)}
+                              className="w-full text-left px-3 py-1.5 hover:bg-[var(--bg-hover)] transition-colors cursor-pointer flex items-center justify-between gap-2"
+                            >
+                              <div className="min-w-0">
+                                <div className="text-[11px] font-medium text-[var(--text-primary)]">
+                                  {preset.name}
+                                </div>
+                                <div className="text-[10px] text-[var(--text-muted)] truncate">
+                                  {preset.desc}
+                                </div>
+                              </div>
+                              <span className="text-[9.5px] font-mono text-[var(--text-muted)] shrink-0">
+                                {preset.id.split("-")[0]}
+                              </span>
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+
+                  <button
+                    type="button"
+                    disabled={currentIdx <= 0}
+                    onClick={() => void handleMoveSlide(-1)}
+                    className="w-5 h-5 inline-flex items-center justify-center rounded hover:bg-[var(--bg-hover)] text-[var(--text-muted)] hover:text-[var(--text-primary)] disabled:opacity-30 disabled:pointer-events-none transition-colors cursor-pointer"
+                    title="前移当前页"
+                    aria-label="前移当前页"
+                  >
+                    <ArrowUp className="w-3 h-3" />
+                  </button>
+                  <button
+                    type="button"
+                    disabled={currentIdx >= totalSlides - 1}
+                    onClick={() => void handleMoveSlide(1)}
+                    className="w-5 h-5 inline-flex items-center justify-center rounded hover:bg-[var(--bg-hover)] text-[var(--text-muted)] hover:text-[var(--text-primary)] disabled:opacity-30 disabled:pointer-events-none transition-colors cursor-pointer"
+                    title="后移当前页"
+                    aria-label="后移当前页"
+                  >
+                    <ArrowDown className="w-3 h-3" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void handleToggleInverse()}
+                    className={`w-5 h-5 inline-flex items-center justify-center rounded hover:bg-[var(--bg-hover)] transition-colors cursor-pointer ${
+                      currentSlide?.inverse
+                        ? "text-[var(--accent)]"
+                        : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                    }`}
+                    title="切换当前页反色画布（高对比收尾/章节转场）"
+                    aria-label="切换反色画布"
+                    aria-pressed={Boolean(currentSlide?.inverse)}
+                  >
+                    <Contrast className="w-3 h-3" />
+                  </button>
+                  <button
+                    type="button"
+                    disabled={totalSlides <= 1}
+                    onClick={() => void handleDeleteCurrentSlide()}
+                    className="w-5 h-5 inline-flex items-center justify-center rounded hover:bg-[var(--bg-hover)] text-[var(--text-muted)] hover:text-[var(--status-danger)] disabled:opacity-30 disabled:pointer-events-none transition-colors cursor-pointer"
+                    title="删除当前页（自动保存快照可撤销）"
+                    aria-label="删除当前页"
+                  >
+                    <Trash2 className="w-3 h-3" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setNotesOpen((v) => !v)}
+                    className="w-5 h-5 inline-flex items-center justify-center rounded hover:bg-[var(--bg-hover)] text-[var(--text-muted)] hover:text-[var(--text-primary)] transition-colors cursor-pointer"
+                    title={notesOpen ? "收起备注" : "展开备注"}
+                    aria-label={notesOpen ? "收起备注" : "展开备注"}
+                  >
+                    {notesOpen ? (
+                      <ChevronDown className="w-3.5 h-3.5" />
+                    ) : (
+                      <ChevronUp className="w-3.5 h-3.5" />
+                    )}
+                  </button>
                 </div>
-                {notesOpen ? (
-                  <ChevronDown className="w-3.5 h-3.5 text-[var(--text-muted)] shrink-0" />
-                ) : (
-                  <ChevronUp className="w-3.5 h-3.5 text-[var(--text-muted)] shrink-0" />
-                )}
-              </button>
+              </div>
               {notesOpen && (
-                <div className="max-h-20 overflow-y-auto px-3 py-2 bg-[var(--bg-surface)] border-t border-[var(--border-hairline)] text-[11.5px] leading-relaxed text-[var(--text-secondary)] whitespace-pre-wrap">
-                  {currentSlide?.notes?.trim()
-                    ? currentSlide.notes
-                    : "本页暂无演讲者备注"}
+                <div className="bg-[var(--bg-surface)] border-t border-[var(--border-hairline)]">
+                  <textarea
+                    value={notesDraft}
+                    rows={2}
+                    onChange={(e) => setNotesDraft(e.target.value)}
+                    onBlur={() => void commitNotesEdit()}
+                    onKeyDown={(e) => {
+                      if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
+                        e.preventDefault();
+                        e.currentTarget.blur();
+                      }
+                    }}
+                    placeholder="点击输入本页演讲者备注（失焦自动保存，导出 PPTX 与独立演播 HTML 同步携带）"
+                    aria-label="编辑本页演讲者备注"
+                    className="w-full max-h-20 resize-none bg-transparent px-3 py-1.5 text-[11.5px] leading-relaxed text-[var(--text-secondary)] placeholder:text-[var(--text-muted)]/70 outline-none block"
+                  />
                 </div>
               )}
             </div>
@@ -991,8 +1307,10 @@ export function SlidesViewer({
           >
             <style>{scopedCss}</style>
             <section
-              className="slide"
+              className={currentSlide.inverse ? "slide slide-inverse" : "slide"}
               data-slide-index={currentIdx + 1}
+              data-archetype={currentSlide.archetype || ""}
+              data-inverse={currentSlide.inverse ? "true" : undefined}
               style={{
                 width: SLIDE_WIDTH,
                 height: SLIDE_HEIGHT,

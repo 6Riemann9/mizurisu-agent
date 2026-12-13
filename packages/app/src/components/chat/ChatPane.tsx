@@ -67,11 +67,11 @@ const QUICK_STARTERS = [
       "请结合 示例_季度销售数据.xlsx 的数据，为我生成一份结构清晰的《半年度业务复盘与Q3规划报告.docx》。",
   },
   {
-    title: "制作高颜值演示 PPT",
-    desc: "结合销售数据生成含 KPI 巨字看板、Bento 双栏、SVG 图表与演讲备注的 .slides.html",
+    title: "制作高定演示 PPT",
+    desc: "按出版级无框留白、无网格焦点 SVG 图表与 6 类零重复原型生成 .slides.html",
     icon: Presentation,
     prompt:
-      "请先读取工作区中的 示例_季度销售数据.xlsx，再使用 slides_create 工具生成一份 5 页高颜值的《半年度销售复盘汇报.slides.html》，包含封面页、KPI 巨字核心指标看板、Bento 双栏区域对比、内联 SVG 营收柱状图与行动建议页，并为每页附上精炼演讲者备注（如当前运行环境支持，也可同步导出同名 .pptx）。",
+      "请先读取工作区中的 示例_季度销售数据.xlsx，再使用 slides_create 工具生成一份 6 页出版/咨询级高定《半年度销售复盘汇报.slides.html》（theme 选 swiss-editorial，相邻页 archetype 不重复：cover-editorial 封面、statement-hero 断言页、metric-strip 无框指标带、chart-spotlight 麦肯锡灰底单红 SVG 柱状图、editorial-split 瑞士对比矩阵、closing-minimal 反色收尾页），每页正文控制在 60 字以内并附精炼演讲者备注；完成后自检确保 0 报错或溢出预警。",
   },
   {
     title: "多文档合同核查与数据清洗",

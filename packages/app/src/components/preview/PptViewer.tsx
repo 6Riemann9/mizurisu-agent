@@ -15,6 +15,7 @@ import { init as initPptxPreview } from "pptx-preview";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   buildSlidesHtmlDocument,
+  compileSlideBlueprint,
   readPptDocument,
   type ParsedPptSlide,
   type PptReadResult,
@@ -28,15 +29,6 @@ const ZOOM_MIN = 0.75;
 const ZOOM_MAX = 1.25;
 const ZOOM_STEP = 0.15;
 
-function escapeHtml(value: string): string {
-  return value
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&#39;");
-}
-
 /** 截断超长文本，避免原生 PPT 转换到 1280×720 幻灯片画布时溢出 */
 function clampSlideLine(text: string, maxLen = 140): string {
   const clean = text.replace(/\s+/g, " ").trim();
@@ -44,7 +36,30 @@ function clampSlideLine(text: string, maxLen = 140): string {
   return `${clean.slice(0, maxLen - 1)}…`;
 }
 
-/** 将提取出的单页 PPT 文本与备注转换为高颜值 HTML-First 幻灯片片段 */
+/** 尝试从一行文本中拆出核心指标数字与标题说明 */
+function extractMetricFromLine(line: string, fallbackIndex: number): {
+  value: string;
+  title: string;
+  desc: string;
+} {
+  const numMatch = line.match(/[¥$€]?\s*[+-]?\d[\d,.]*(?:\s*[%万亿倍×xX])?/);
+  if (numMatch) {
+    const value = numMatch[0].replace(/\s+/g, "");
+    const rest = line.replace(numMatch[0], " ").replace(/[:：\-—|]+/g, " ").replace(/\s+/g, " ").trim();
+    return {
+      value,
+      title: clampSlideLine(rest || `核心指标 0${fallbackIndex + 1}`, 18),
+      desc: clampSlideLine(line, 50),
+    };
+  }
+  return {
+    value: `0${fallbackIndex + 1}`,
+    title: clampSlideLine(line, 18),
+    desc: clampSlideLine(line, 50),
+  };
+}
+
+/** 将提取出的单页 PPT 文本与备注通过确定性蓝图编译为出版级高定 HTML-First 幻灯片 */
 function convertPptSlideToHtmlPage(
   slide: ParsedPptSlide,
   index: number,
@@ -57,110 +72,135 @@ function convertPptSlideToHtmlPage(
     .map((t) => clampSlideLine(t))
     .filter((t) => t.length > 0 && !/^\d+$/.test(t));
 
-  const pageTag = `${String(index + 1).padStart(2, "0")} / ${String(total).padStart(2, "0")}`;
+  const slideNum = index + 1;
 
-  // 封面页（首页且正文精简时优先铺设封面舞台）
-  if (index === 0 && rawBody.length <= 4) {
-    const subtitle = rawBody[0] || "已转换为可编辑 HTML-First 幻灯片";
-    const metaCards = rawBody.slice(1, 4);
-    const metaHtml =
-      metaCards.length > 0
-        ? `
-  <div class="cover-meta-grid">
-    ${metaCards
-      .map(
-        (m, idx) => `
-    <div class="cover-meta-card">
-      <span class="kpi-label">核心要点 0${idx + 1}</span>
-      <span class="card-title">${escapeHtml(clampSlideLine(m, 48))}</span>
-    </div>`
-      )
-      .join("")}
-  </div>`
-        : "";
+  // 1. 封面页：出版物非对称封面 (cover-editorial)
+  if (index === 0) {
+    const subtitle = rawBody[0] || "已转换为高定出版级可编辑 HTML-First 演示文稿";
+    const visualLabels = [
+      clampSlideLine(rawBody[1] || `TOTAL ${total} SLIDES`, 20),
+      clampSlideLine(rawBody[2] || "EDITORIAL GRID", 20),
+      "90 / 10 DISCIPLINE",
+    ];
+    return compileSlideBlueprint(
+      {
+        archetype: "cover-editorial",
+        kicker: `CONVERTED EDITION · ${total} SLIDES`,
+        title: clampSlideLine(title, 44),
+        englishSubtitle: "CONVERTED FROM PPTX · EDITABLE EDITORIAL DECK",
+        lead: clampSlideLine(subtitle, 84),
+        visualLabels,
+        focusTag: "FOCUS 01",
+        meta: [clampSlideLine(deckTitle, 28), "ZERO CARD-ITIS", `01 / ${String(total).padStart(2, "0")}`],
+        notes: slide.notes || undefined,
+      },
+      slideNum,
+      total
+    );
+  }
 
+  // 2. 收尾页：反色剧场收尾 (closing-minimal)
+  if (index === total - 1 && total >= 3 && rawBody.length <= 4) {
+    const principles = rawBody.slice(1, 4).map((line, i) => ({
+      label: `0${i + 1} · KEY POINT`,
+      value: clampSlideLine(line, 26),
+    }));
+    return compileSlideBlueprint(
+      {
+        archetype: "closing-minimal",
+        topLeft: `FINALE · ${clampSlideLine(deckTitle, 28)}`,
+        quote: clampSlideLine(title, 36),
+        subtitle: rawBody[0] ? clampSlideLine(rawBody[0], 84) : undefined,
+        principles,
+        inverse: true,
+        notes: slide.notes || undefined,
+      },
+      slideNum,
+      total
+    );
+  }
+
+  // 3. 精简宣言页：当仅 0-1 条核心句时走 60%+ 留白断言页 (statement-hero)
+  if (rawBody.length <= 1) {
+    return compileSlideBlueprint(
+      {
+        archetype: "statement-hero",
+        sectionLabel: `${String(index).padStart(2, "0")} · CORE THESIS`,
+        rightLabel: clampSlideLine(deckTitle, 24),
+        indexTag: String(index).padStart(2, "0"),
+        quote: clampSlideLine(title, 44),
+        note: rawBody[0]
+          ? clampSlideLine(rawBody[0], 84)
+          : "开启顶部「双击改字」即可直接润色内容，或使用右下角面板插入其他高定原型页。",
+        watermark: String(index).padStart(2, "0"),
+        footerLeft: clampSlideLine(deckTitle, 36),
+        notes: slide.notes || undefined,
+      },
+      slideNum,
+      total
+    );
+  }
+
+  // 4. 指标页：2-4 条且多数含数字时自动编译为无框巨字指标带 (metric-strip)
+  const numericCount = rawBody.filter((t) => /\d/.test(t)).length;
+  if (rawBody.length >= 2 && rawBody.length <= 4 && numericCount >= 2) {
+    const metrics = rawBody.slice(0, 4).map((line, idx) => {
+      const m = extractMetricFromLine(line, idx);
+      return {
+        index: `0${idx + 1} / METRIC`,
+        value: m.value,
+        title: m.title,
+        desc: m.desc,
+        highlight: idx === 1 || (rawBody.length === 2 && idx === 0),
+      };
+    });
+    return compileSlideBlueprint(
+      {
+        archetype: "metric-strip",
+        sectionLabel: `${String(index).padStart(2, "0")} · KEY METRICS`,
+        rightLabel: clampSlideLine(deckTitle, 24),
+        actionTitle: clampSlideLine(title, 52),
+        metrics,
+        footerLeft: clampSlideLine(deckTitle, 36),
+        notes: slide.notes || undefined,
+      },
+      slideNum,
+      total
+    );
+  }
+
+  // 5. 常规要点页：转为瑞士无框对照矩阵 (editorial-split)，彻底去卡片盒子
+  const capped = rawBody.slice(0, 5);
+  const rows = capped.map((item, i) => {
+    const splitMatch = item.match(/^([^：:]{2,12})[：:]\s*(.+)$/);
+    if (splitMatch) {
+      return {
+        dimension: clampSlideLine(splitMatch[1], 12),
+        left: `要点 0${i + 1}`,
+        right: clampSlideLine(splitMatch[2], 34),
+      };
+    }
     return {
-      title,
-      notes: slide.notes || undefined,
-      html: `
-<div class="cover-stage">
-  <div class="badge-row">
-    <div class="badge is-accent">PRESENTATION DECK</div>
-    <div class="badge">共 ${total} 页 · 支持双击改字</div>
-  </div>
-  <div class="cover-hero">
-    <div class="slide-kicker">CONVERTED FROM PPTX</div>
-    <h1 class="slide-h1">${escapeHtml(clampSlideLine(title, 64))}</h1>
-    <p class="slide-subtitle">${escapeHtml(clampSlideLine(subtitle, 110))}</p>
-  </div>${metaHtml}
-</div>`,
+      dimension: `要点 0${i + 1}`,
+      left: clampSlideLine(title, 18),
+      right: clampSlideLine(item, 34),
     };
-  }
+  });
 
-  let bodyHtml = "";
-  if (rawBody.length === 0) {
-    bodyHtml = `
-<div class="slide-body">
-  <div class="bento-card is-accent">
-    <div class="card-title">${escapeHtml(title)}</div>
-    <p class="card-desc">双击任意文字区域即可直接修改内容，也可在右上角切换 5 套商务主题并导出新版 .pptx。</p>
-  </div>
-</div>`;
-  } else if (rawBody.length <= 5) {
-    bodyHtml = `
-<div class="slide-body">
-  <div class="action-list">
-    ${rawBody
-      .map(
-        (item, idx) => `
-    <div class="action-item">
-      <span class="action-index">${String(idx + 1).padStart(2, "0")}</span>
-      <div class="action-desc" style="font-size: 16px; color: var(--slide-text);">${escapeHtml(item)}</div>
-    </div>`
-      )
-      .join("")}
-  </div>
-</div>`;
-  } else {
-    const capped = rawBody.slice(0, 10);
-    const mid = Math.ceil(capped.length / 2);
-    const leftItems = capped.slice(0, mid);
-    const rightItems = capped.slice(mid);
-    bodyHtml = `
-<div class="slide-body">
-  <div class="cols-2">
-    <div class="bento-card">
-      <div class="card-title">核心要点（上）</div>
-      <ul>
-        ${leftItems.map((it) => `<li>${escapeHtml(clampSlideLine(it, 84))}</li>`).join("")}
-      </ul>
-    </div>
-    <div class="bento-card">
-      <div class="card-title">核心要点（下）</div>
-      <ul>
-        ${rightItems.map((it) => `<li>${escapeHtml(clampSlideLine(it, 84))}</li>`).join("")}
-      </ul>
-    </div>
-  </div>
-</div>`;
-  }
-
-  return {
-    title,
-    notes: slide.notes || undefined,
-    html: `
-<div class="slide-header">
-  <div class="slide-header-main">
-    <div class="slide-kicker">SLIDE ${String(index + 1).padStart(2, "0")}</div>
-    <h2 class="slide-h2">${escapeHtml(clampSlideLine(title, 56))}</h2>
-  </div>
-</div>
-${bodyHtml}
-<div class="slide-footer">
-  <span>${escapeHtml(deckTitle)}</span>
-  <span>${pageTag}</span>
-</div>`,
-  };
+  return compileSlideBlueprint(
+    {
+      archetype: "editorial-split",
+      sectionLabel: `${String(index).padStart(2, "0")} · KEY POINTS`,
+      rightLabel: clampSlideLine(deckTitle, 24),
+      actionTitle: clampSlideLine(title, 52),
+      colHeaders: ["ITEM", "CONTEXT", "KEY INSIGHT"],
+      rows,
+      footerLeft: clampSlideLine(deckTitle, 36),
+      notes: slide.notes || undefined,
+    },
+    slideNum,
+    total
+  );
 }
 
 /** 避免静默覆盖已有 .slides.html 文件，冲突时提示或生成带序号新文件名 */
@@ -525,7 +565,7 @@ export function PptViewer({ path, bytes }: { path?: string; bytes: Uint8Array })
       const fileName = path.split("/").pop() || path;
       const deckTitle = fileName.replace(/\.(pptx|ppt)$/i, "") || "演示文稿";
       const targetPath = await resolveSlidesTargetPath(path);
-      const targetTheme = appTheme === "light" ? "consulting-exec" : "linear-dark";
+      const targetTheme = appTheme === "light" ? "swiss-editorial" : "apple-keynote";
 
       const spec: SlideDeckSpec = {
         title: deckTitle,

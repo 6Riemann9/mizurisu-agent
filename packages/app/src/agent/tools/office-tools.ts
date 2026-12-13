@@ -2,6 +2,7 @@ import type { AgentTool } from "@earendil-works/pi-agent-core";
 import { arr, bool, int, obj, oneOf, opt, str, unknown } from "@earendil-works/pi-schema";
 import {
   buildSlidesHtmlDocument,
+  compileSlideBlueprint,
   createExcelWorkbook,
   createPdfDocument,
   createPptPresentation,
@@ -22,6 +23,9 @@ import {
   type CellScalar,
   type PdfSection,
   type PptSlideInput,
+  type SlideArchetypeId,
+  type SlideBlueprint,
+  type SlidePageSpec,
   type SlideThemeId,
   type SlideValidationReport,
   type WordBlock,
@@ -155,8 +159,9 @@ const slidesCreateParams = obj({
   path: str({ description: "新建或覆盖的 .slides.html 路径，如 q2_report.slides.html" }),
   title: str({ description: "演示文稿主标题" }),
   theme: opt(
-    oneOf(["linear-dark", "apple-keynote", "consulting-exec", "swiss-editorial", "warm-founder"], {
-      description: "视觉主题，默认 linear-dark",
+    oneOf(["swiss-editorial", "apple-keynote", "consulting-exec", "linear-dark", "warm-founder"], {
+      description:
+        "高定视觉主题，默认 swiss-editorial（瑞士暖纸）；可选 apple-keynote（Keynote 极夜）/ consulting-exec（麦肯锡战略）/ linear-dark（Linear 深空）/ warm-founder（暖金创投）",
     })
   ),
   customCss: opt(
@@ -167,12 +172,43 @@ const slidesCreateParams = obj({
   ),
   slides: arr(
     obj({
-      title: str({ description: "本页标题" }),
-      notes: opt(str({ description: "本页演讲者备注" })),
-      html: str({
-        description:
-          "本页 <section class=\"slide\"> 内部的 HTML 片段（画布 1280×720px，正文 <= 60 字，可用内置原子类 .slide-header / .slide-kicker / .slide-h1 / .slide-h2 / .kpi-grid / .kpi-card / .kpi-num / .bento-grid / .bento-card / .cols-2 / .timeline-row / .slide-table / .badge / .slide-footer / .cover-stage 及内联 SVG）",
-      }),
+      title: str({ description: "本页麦肯锡 Action Title（直给结论的单句断言标题）" }),
+      notes: opt(str({ description: "本页演讲者备注（详细论证与口径说明请下沉至此）" })),
+      archetype: opt(
+        oneOf(
+          [
+            "cover-editorial",
+            "statement-hero",
+            "metric-strip",
+            "chart-spotlight",
+            "editorial-split",
+            "architecture-diagram",
+            "timeline-horizon",
+            "closing-minimal",
+          ],
+          {
+            description:
+              "版式原型标识（相邻页建议互斥切换以保持节奏：封面 / 断言喘息 / 无框指标带 / 焦点图表 / 对比矩阵 / 架构蓝图 / 地平线路线图 / 反色收尾）",
+          }
+        )
+      ),
+      inverse: opt(
+        bool({
+          description: "是否启用高对比反色画布（常用于 closing-minimal 收尾页或关键转折页）",
+        })
+      ),
+      blueprint: opt(
+        unknown({
+          description:
+            "【强烈推荐·零溢出省Token】声明式高定结构化蓝图对象（由引擎确定性编译为 1280×720 出版级 HTML+SVG，免手写坐标）。按 archetype 传对应数据：cover-editorial({title,kicker?,englishSubtitle?,lead?,meta?}) / statement-hero({quotePrefix?,quoteHighlight?,quoteSuffix?,quote?,note?}) / metric-strip({actionTitle,metrics:[{value,unit?,title,desc,highlight?}],insightText?}) / chart-spotlight({actionTitle,summary,points?,chart:{kind?:'bar'|'hbar',callout?,items:[{label,value,displayValue?,highlight?}]}}) / editorial-split({actionTitle,colHeaders?,rows:[{dimension,left,right}]}) / architecture-diagram({actionTitle,stages:[{code?,enLabel?,title,line1,line2?}],loop?,footnotes?}) / timeline-horizon({actionTitle,phases:[{tag?,title,points,highlight?}]}) / closing-minimal({quote,subtitle?,principles:[{label,value}]})。",
+        })
+      ),
+      html: opt(
+        str({
+          description:
+            "可选自由定制 HTML 片段（当已提供 blueprint 时可省略；需要自定义画布时再传，1280×720 禁黑名单 CSS）。",
+        })
+      ),
     }),
     { minItems: 1 }
   ),
@@ -186,6 +222,27 @@ const slidesUpdateSlideParams = obj({
   slideIndex: int({ description: "要局部更新的页码（从 1 开始）", minimum: 1 }),
   title: opt(str({ description: "更新后的本页标题（省略则保留原标题）" })),
   notes: opt(str({ description: "更新后的演讲者备注（省略则保留原备注）" })),
+  archetype: opt(
+    oneOf(
+      [
+        "cover-editorial",
+        "statement-hero",
+        "metric-strip",
+        "chart-spotlight",
+        "editorial-split",
+        "architecture-diagram",
+        "timeline-horizon",
+        "closing-minimal",
+      ],
+      { description: "更新后的版式原型（省略则保留原值）" }
+    )
+  ),
+  inverse: opt(bool({ description: "是否切换反色画布（省略则保留原值）" })),
+  blueprint: opt(
+    unknown({
+      description: "可选：使用声明式高定蓝图对象重新编译该页（免手写 HTML/SVG）",
+    })
+  ),
   html: opt(str({ description: "更新后的本页内部 HTML 片段（省略则保留原 HTML）" })),
 });
 
@@ -305,6 +362,93 @@ function deriveExportOutputPath(sourcePath: string, format: "docx" | "pdf"): str
     return sourcePath.replace(/\.(md|mdx|markdown)$/i, `.${format}`);
   }
   return `${sourcePath}.${format}`;
+}
+
+const VALID_ARCHETYPES = new Set<SlideArchetypeId>([
+  "cover-editorial",
+  "statement-hero",
+  "metric-strip",
+  "chart-spotlight",
+  "editorial-split",
+  "architecture-diagram",
+  "timeline-horizon",
+  "closing-minimal",
+]);
+
+/**
+ * 将工具入参中的 blueprint 或手写 html 归一化为标准 SlidePageSpec。
+ */
+function resolveToolSlidePage(
+  input: {
+    title?: string;
+    notes?: string;
+    archetype?: string;
+    inverse?: boolean;
+    blueprint?: unknown;
+    html?: string;
+  },
+  slideIndex: number,
+  totalSlides: number
+): SlidePageSpec {
+  if (input.html && input.html.trim().length > 0) {
+    return {
+      title: input.title?.trim() || `第 ${slideIndex} 页`,
+      notes: input.notes,
+      ...(input.archetype ? { archetype: input.archetype } : {}),
+      ...(input.inverse !== undefined ? { inverse: input.inverse } : {}),
+      html: input.html,
+    };
+  }
+
+  if (input.blueprint && typeof input.blueprint === "object" && !Array.isArray(input.blueprint)) {
+    const raw = input.blueprint as Record<string, unknown>;
+    const archRaw = String(raw.archetype || input.archetype || "").trim() as SlideArchetypeId;
+    if (!VALID_ARCHETYPES.has(archRaw)) {
+      throw new Error(
+        `第 ${slideIndex} 页 blueprint 缺少合法 archetype（支持：${Array.from(VALID_ARCHETYPES).join(" / ")}）`
+      );
+    }
+
+    const fallbackTitle = input.title?.trim() || `第 ${slideIndex} 页`;
+    const merged: Record<string, unknown> = {
+      ...raw,
+      archetype: archRaw,
+      notes: input.notes ?? (typeof raw.notes === "string" ? raw.notes : undefined),
+    };
+    if (archRaw === "cover-editorial" && !merged.title) {
+      merged.title = fallbackTitle;
+    } else if (archRaw === "closing-minimal" && !merged.quote) {
+      merged.quote = fallbackTitle;
+    } else if (
+      archRaw === "statement-hero" &&
+      !merged.quote &&
+      !merged.quotePrefix &&
+      !merged.quoteHighlight
+    ) {
+      merged.quote = fallbackTitle;
+    } else if (
+      archRaw !== "cover-editorial" &&
+      archRaw !== "statement-hero" &&
+      archRaw !== "closing-minimal" &&
+      !merged.actionTitle
+    ) {
+      merged.actionTitle = fallbackTitle;
+    }
+
+    const compiled = compileSlideBlueprint(
+      merged as unknown as SlideBlueprint,
+      slideIndex,
+      totalSlides
+    );
+    return {
+      ...compiled,
+      ...(input.title?.trim() ? { title: input.title.trim() } : {}),
+      ...(input.inverse !== undefined ? { inverse: input.inverse } : {}),
+      ...(input.notes !== undefined ? { notes: input.notes } : {}),
+    };
+  }
+
+  throw new Error(`第 ${slideIndex} 页必须提供 blueprint（推荐）或 html 参数之一`);
 }
 
 function formatSlideValidationSummary(report: SlideValidationReport): string {
@@ -543,6 +687,8 @@ export function createOfficeTools(vfs: WorkspaceVFS): AgentTool[] {
           slide: {
             slideIndex: params.slideIndex,
             title: target.title,
+            ...(target.archetype ? { archetype: target.archetype } : {}),
+            ...(target.inverse ? { inverse: true } : {}),
             notes: target.notes || "",
             html: target.html,
           },
@@ -573,12 +719,16 @@ export function createOfficeTools(vfs: WorkspaceVFS): AgentTool[] {
             ? {
                 slideIndex: idx + 1,
                 title: s.title,
+                ...(s.archetype ? { archetype: s.archetype } : {}),
+                ...(s.inverse ? { inverse: true } : {}),
                 notes: s.notes || "",
                 html: s.html,
               }
             : {
                 slideIndex: idx + 1,
                 title: s.title,
+                ...(s.archetype ? { archetype: s.archetype } : {}),
+                ...(s.inverse ? { inverse: true } : {}),
                 notes: s.notes || "",
                 textPreview: extractSlidePlainTextPreview(s.html),
                 htmlChars: s.html.length,
@@ -611,12 +761,16 @@ export function createOfficeTools(vfs: WorkspaceVFS): AgentTool[] {
     parameters: slidesCreateParams,
     execute: async (_id, params) => {
       const targetPath = ensureSlidesHtmlPath(params.path);
-      const theme = (params.theme ?? "linear-dark") as SlideThemeId;
+      const theme = (params.theme ?? "swiss-editorial") as SlideThemeId;
+      const totalSlides = params.slides.length;
+      const compiledSlides = params.slides.map((s, idx) =>
+        resolveToolSlidePage(s, idx + 1, totalSlides)
+      );
       const html = buildSlidesHtmlDocument({
         title: params.title,
         theme,
         customCss: params.customCss,
-        slides: params.slides,
+        slides: compiledSlides,
       });
 
       const meta = await vfs.writeText(targetPath, html, {
@@ -680,17 +834,49 @@ export function createOfficeTools(vfs: WorkspaceVFS): AgentTool[] {
       if (
         params.title === undefined &&
         params.notes === undefined &&
+        params.archetype === undefined &&
+        params.inverse === undefined &&
+        params.blueprint === undefined &&
         params.html === undefined
       ) {
-        throw new Error("请至少提供 title、notes 或 html 中的一项进行更新");
+        throw new Error(
+          "请至少提供 title、notes、archetype、inverse、blueprint 或 html 中的一项进行更新"
+        );
       }
 
       const prevHtml = await vfs.readText(params.path);
-      const nextHtml = updateSlideInHtmlDocument(prevHtml, params.slideIndex, {
+      let patch: Partial<SlidePageSpec> & { html?: string } = {
         ...(params.title !== undefined ? { title: params.title } : {}),
         ...(params.notes !== undefined ? { notes: params.notes } : {}),
+        ...(params.archetype !== undefined ? { archetype: params.archetype } : {}),
+        ...(params.inverse !== undefined ? { inverse: params.inverse } : {}),
         ...(params.html !== undefined ? { html: params.html } : {}),
-      });
+      };
+
+      if (params.blueprint !== undefined && params.html === undefined) {
+        const deck = parseSlidesHtmlDocument(prevHtml);
+        const existing = deck.slides[params.slideIndex - 1];
+        const compiled = resolveToolSlidePage(
+          {
+            title: params.title ?? existing?.title,
+            notes: params.notes ?? existing?.notes,
+            archetype: params.archetype ?? existing?.archetype,
+            inverse: params.inverse,
+            blueprint: params.blueprint,
+          },
+          params.slideIndex,
+          Math.max(1, deck.slides.length)
+        );
+        patch = {
+          title: compiled.title,
+          notes: compiled.notes,
+          archetype: compiled.archetype,
+          inverse: compiled.inverse,
+          html: compiled.html,
+        };
+      }
+
+      const nextHtml = updateSlideInHtmlDocument(prevHtml, params.slideIndex, patch);
 
       const meta = await vfs.writeText(params.path, nextHtml, {
         snapshotNote: `更新第 ${params.slideIndex} 页前快照`,
