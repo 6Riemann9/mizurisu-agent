@@ -7,8 +7,9 @@ import {
   FileType,
   Presentation,
 } from "lucide-react";
-import mizurisuLogo from "../../assets/mizurisu-logo.png";
 import type { OfficeFileCategory } from "../../types";
+
+const BRAND_LOGO_SRC = "./logo.png";
 
 /** Mizurisu Agent 官方品牌 Logo */
 export function BrandLogo({
@@ -20,7 +21,7 @@ export function BrandLogo({
 }) {
   return (
     <img
-      src={mizurisuLogo}
+      src={BRAND_LOGO_SRC}
       alt={alt}
       draggable={false}
       className={`${className} object-cover select-none shrink-0`}

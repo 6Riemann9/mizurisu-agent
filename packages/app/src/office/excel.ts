@@ -1,5 +1,5 @@
 import ExcelJS from "exceljs";
-import * as XLSX from "xlsx";
+import { LEGACY_XLS_UNSUPPORTED_MSG, parseDelimitedText } from "./delimited";
 import { recalculateWorkbookFormulas } from "./excel-formula";
 
 const Excel = (ExcelJS as unknown as { default?: typeof ExcelJS }).default ?? ExcelJS;
@@ -135,29 +135,15 @@ async function loadWorkbookFromBytes(
     return { workbook, format };
   }
 
-  // 使用 SheetJS (xlsx) 解析 .xls / .csv / .tsv 后转入 ExcelJS 模型以统一后续读写逻辑
-  const parsed =
-    format === "csv"
-      ? XLSX.read(new TextDecoder("utf-8").decode(bytes), {
-          type: "string",
-          FS: filename.toLowerCase().endsWith(".tsv") ? "\t" : undefined,
-        })
-      : XLSX.read(bytes, { type: "array" });
-
-  for (const name of parsed.SheetNames) {
-    const ws = workbook.addWorksheet(name);
-    const sheet = parsed.Sheets[name];
-    const aoa = XLSX.utils.sheet_to_json<CellScalar[]>(sheet, {
-      header: 1,
-      raw: true,
-      defval: null,
-    });
-    for (const row of aoa) {
-      ws.addRow(row);
-    }
+  if (format === "xls") {
+    throw new Error(LEGACY_XLS_UNSUPPORTED_MSG);
   }
-  if (workbook.worksheets.length === 0) {
-    workbook.addWorksheet("Sheet1");
+
+  const delimiter = filename.toLowerCase().endsWith(".tsv") ? "\t" : ",";
+  const aoa = parseDelimitedText(new TextDecoder("utf-8").decode(bytes), delimiter);
+  const ws = workbook.addWorksheet("Sheet1");
+  for (const row of aoa) {
+    ws.addRow(row);
   }
   return { workbook, format };
 }

@@ -1,0 +1,23 @@
+name: Bug Report
+description: Report a bug on Web, Desktop (Tauri), or Mobile
+labels: ["bug"]
+body:
+  - type: textarea
+    id: description
+    attributes:
+      label: Description
+    validations:
+      required: true
+  - type: input
+    id: platform
+    attributes:
+      label: Platform & Version
+      placeholder: "e.g., Windows 11 Desktop v0.2.0 / Chrome Web"
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to Reproduce
+    validations:
+      required: true

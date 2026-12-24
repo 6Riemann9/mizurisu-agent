@@ -1,5 +1,5 @@
 import ExcelJS from "exceljs";
-import * as XLSX from "xlsx";
+import { LEGACY_XLS_UNSUPPORTED_MSG, parseDelimitedText } from "./delimited";
 import {
   BooleanNumber,
   BorderStyleTypes,
@@ -532,44 +532,15 @@ async function loadExcelJsWorkbook(
     return workbook;
   }
 
-  // 对 .csv / .tsv / .xls 先通过 SheetJS 读取再转为 ExcelJS 工作表
-  const parsed =
-    format === "csv" || format === "tsv"
-      ? XLSX.read(new TextDecoder("utf-8").decode(bytes).replace(/^\uFEFF/, ""), {
-          type: "string",
-          FS: format === "tsv" ? "\t" : undefined,
-        })
-      : XLSX.read(bytes, { type: "array" });
-
-  for (const sheetName of parsed.SheetNames) {
-    const ws = workbook.addWorksheet(sheetName.slice(0, 31) || "Sheet1");
-    const sheet = parsed.Sheets[sheetName];
-    if (!sheet) continue;
-
-    const aoa = XLSX.utils.sheet_to_json<Array<string | number | boolean | null>>(sheet, {
-      header: 1,
-      raw: true,
-      defval: null,
-    });
-    for (const row of aoa) {
-      ws.addRow(row);
-    }
-
-    // 保留 .xls 中的合并单元格结构
-    const merges = sheet["!merges"];
-    if (Array.isArray(merges)) {
-      for (const m of merges) {
-        try {
-          ws.mergeCells(m.s.r + 1, m.s.c + 1, m.e.r + 1, m.e.c + 1);
-        } catch {
-          // 忽略异常重叠合并区间
-        }
-      }
-    }
+  if (format === "xls") {
+    throw new Error(LEGACY_XLS_UNSUPPORTED_MSG);
   }
 
-  if (workbook.worksheets.length === 0) {
-    workbook.addWorksheet("Sheet1");
+  const delimiter = format === "tsv" ? "\t" : ",";
+  const aoa = parseDelimitedText(new TextDecoder("utf-8").decode(bytes), delimiter);
+  const ws = workbook.addWorksheet("Sheet1");
+  for (const row of aoa) {
+    ws.addRow(row);
   }
   return workbook;
 }
