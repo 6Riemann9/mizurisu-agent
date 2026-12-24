@@ -1,0 +1,10 @@
+name: Feature Request
+description: Propose a new Office Agent capability or UI improvement
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed Enhancement
+    validations:
+      required: true

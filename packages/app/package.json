@@ -63,7 +63,6 @@
     "rxjs": "^7.8.2",
     "tailwind-merge": "^3.7.1",
     "tesseract.js": "^7.0.0",
-    "xlsx": "^0.18.5",
     "zustand": "^5.1.0"
   },
   "devDependencies": {
